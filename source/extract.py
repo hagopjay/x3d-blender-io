@@ -484,12 +484,27 @@ def _corner_normals(mesh):
     return _tuple_accessor(mesh.loops, "normal", 3)
 
 
+def _color_attribute(attributes):
+    """The colour attribute to export: the active one; else the render default; else the only one there is.
+
+    An evaluated mesh (geometry nodes' Store Named Attribute) carries colour attributes with none marked active or
+    default, even when the original mesh names one active; with a single colour attribute there is nothing to choose.
+    With several and none marked, none is exported, as before."""
+    attr = getattr(attributes, "active_color", None)
+    if attr is not None:
+        return attr
+    index = getattr(attributes, "render_color_index", -1)
+    if index is not None and 0 <= index < len(attributes):
+        return attributes[index]
+    return attributes[0] if len(attributes) == 1 else None
+
+
 def _color_values(mesh):
-    """Return (accessor, domain) for the active color attribute, or (None, None)."""
+    """Return (accessor, domain) for the colour attribute to export (see _color_attribute), or (None, None)."""
     attributes = getattr(mesh, "color_attributes", None)
     if not attributes:
         return None, None
-    attr = getattr(attributes, "active_color", None)
+    attr = _color_attribute(attributes)
     if attr is None:
         return None, None
     data = attr.data
@@ -2450,6 +2465,13 @@ def extract_scene(
             return source_key, [IRShape(material_name=material.name if material else None,
                                         geometry_hint=primitive["node"], primitive=primitive)]
 
+        # An evaluated mesh takes its materials from the evaluated object: geometry nodes can assign materials (Set
+        # Material) on an object whose own slots are empty, and only the evaluated object's slots hold them. For other
+        # modifiers the evaluated slots are the object's own, object-linked materials included.
+        material_slots = obj.material_slots
+        if needs_eval and depsgraph is not None and obj.type == "MESH":
+            material_slots = obj.evaluated_get(depsgraph).material_slots
+
         geometries = geometries_by_key.get(geometry_key)
         if shape_key_morph and not needs_eval:
             morph_sources.setdefault(geometry_key, obj)
@@ -2471,7 +2493,7 @@ def extract_scene(
                     geometries = extract_mesh_geometries(
                         mesh,
                         name=geometry_key,
-                        material_slots=obj.material_slots,
+                        material_slots=material_slots,
                         use_triangulate=use_triangulate,
                         use_normals=use_normals,
                         recorded_solid=obj.data.get(SOLID_PROPERTY) if obj.type == "MESH" else None,
@@ -2486,7 +2508,7 @@ def extract_scene(
             ir_scene.geometries.extend(geometries)
 
         shapes: list[IRShape] = []
-        slots = obj.material_slots
+        slots = material_slots
         for geometry in geometries:
             material = None
             if slots and geometry.material_slot < len(slots):
