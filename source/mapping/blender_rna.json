@@ -2478,7 +2478,7 @@
    "id": "principled:Base Color link",
    "class": "dropped",
    "x3d": null,
-   "reason": "a node other than an image texture drives Base Color: the export writes the input's own value; procedural textures are not baked (crossing census)",
+   "reason": "a node other than an image texture drives Base Color: the export writes the input's own value, unless Node Colors is on, which bakes what the nodes make (bake.py) and leaves no entry (crossing census)",
    "grade": "Confirmed",
    "receipt": {
     "kind": "neq",
@@ -2511,7 +2511,7 @@
    "id": "principled:Emission Color link",
    "class": "dropped",
    "x3d": null,
-   "reason": "a node other than an image texture drives Emission Color: the export writes the input's own value; procedural textures are not baked (crossing census)",
+   "reason": "a node other than an image texture drives Emission Color: the export writes the input's own value, unless Node Colors is on, which bakes what the nodes make (bake.py) and leaves no entry (crossing census)",
    "grade": "Confirmed",
    "receipt": {
     "kind": "neq",

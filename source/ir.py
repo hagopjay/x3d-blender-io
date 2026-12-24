@@ -88,6 +88,8 @@ class IRMeshGeometry:
     # When set, ``coord`` is empty and ``coord_index`` points into the named
     # humanoid's shared skinCoord Coordinate node.
     skin_coord_def: str | None = None
+    # Where this part of a skin starts in the shared skinCoord: its own arrays (texCoord, color, normal) are indexed from 0.
+    skin_coord_offset: int = 0
     # True for a line-only mesh (a Blender curve, or loose edges): ``coord_index``
     # then holds polylines ended by -1 and the emitter writes an IndexedLineSet.
     is_lines: bool = False
@@ -140,6 +142,8 @@ class IRPBRMaterial:
     normal_texture: IRTextureRef | None = None
     occlusion_texture: IRTextureRef | None = None
     emissive_texture: IRTextureRef | None = None
+    # The Blender material this look was baked from (bake.NodeBaker), when its node colours were; None otherwise.
+    baked_from: str | None = None
 
     def texture_refs(self):
         """Yield (containerField, IRTextureRef) pairs for every assigned texture."""
@@ -285,6 +289,8 @@ class IRBackground:
     # texture: frontTexture, backTexture, leftTexture, rightTexture, topTexture, bottomTexture)
     node: str = "Background"
     textures: dict = field(default_factory=dict)
+    # A plain Background's six pictures (bake.bake_sky): frontUrl, backUrl, leftUrl, rightUrl, topUrl, bottomUrl -> texture
+    faces: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -623,3 +629,4 @@ class IRScene:
                 yield texture_ref
         if self.background is not None:
             yield from self.background.textures.values()
+            yield from self.background.faces.values()

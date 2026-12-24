@@ -790,12 +790,14 @@ def extract_mesh_geometries(
     vertex_matrix=None,
     recorded_solid: bool | None = None,
     include_loose: bool = True,
+    color_slots: set | None = None,
 ) -> list[IRMeshGeometry]:
     """Split a Blender mesh into one IRMeshGeometry per used material slot, plus its loose edges (an IndexedLineSet)
     and, for a mesh of vertices only, a PointSet, unless ``include_loose`` is off.
 
     ``vertex_matrix`` (optional) transforms every vertex (used to express a
-    skinned mesh in its armature's space).
+    skinned mesh in its armature's space). ``color_slots``: the material slots whose faces get the mesh's colour
+    attribute (None: all).
 
     Vertices are split on (vertex, uv, color, normal) so that all X3D arrays
     share ``coordIndex``. Normals are only exported when ``use_normals`` is
@@ -811,19 +813,20 @@ def extract_mesh_geometries(
         return _extract_loose_geometries(mesh, name=name, vertex_matrix=vertex_matrix, alone=True)
     geometries = _extract_face_geometries(mesh, name=name, material_slots=material_slots,
                                           use_triangulate=use_triangulate, use_normals=use_normals,
-                                          vertex_matrix=vertex_matrix, recorded_solid=recorded_solid)
+                                          vertex_matrix=vertex_matrix, recorded_solid=recorded_solid,
+                                          color_slots=color_slots)
     if include_loose:
         geometries += _extract_loose_geometries(mesh, name=name, vertex_matrix=vertex_matrix, alone=not geometries)
     return geometries
 
 
 def _extract_face_geometries(mesh, *, name, material_slots, use_triangulate, use_normals, vertex_matrix,
-                             recorded_solid) -> list[IRMeshGeometry]:
+                             recorded_solid, color_slots=None) -> list[IRMeshGeometry]:
     """The faces of ``mesh``, one IRMeshGeometry per used material slot (see extract_mesh_geometries)."""
     polygons, vertices, loops = mesh.polygons, mesh.vertices, mesh.loops
 
     uv_at = _uv_values(mesh)
-    color_at, color_domain = _color_values(mesh)
+    mesh_color_at, color_domain = _color_values(mesh)
     normal_at = _corner_normals(mesh) if use_normals else None
 
     tri_by_polygon: dict[int, list] = {}
@@ -846,6 +849,7 @@ def _extract_face_geometries(mesh, *, name, material_slots, use_triangulate, use
     multi = len(groups) > 1
     for slot_index in sorted(groups):
         group = groups[slot_index]
+        color_at = mesh_color_at if color_slots is None or slot_index in color_slots else None
         vertex_map: dict[tuple, int] = {}
         coord: list[tuple[float, float, float]] = []
         normal: list[tuple[float, float, float]] = []
@@ -977,13 +981,15 @@ def _build_joint_tree(armature, diagnostics=None):
     return roots, joints
 
 
-def extract_humanoid(armature, skinned, *, local_matrix, material_sink, use_triangulate=False, diagnostics=None):
+def extract_humanoid(armature, skinned, *, local_matrix, material_sink, use_triangulate=False, diagnostics=None,
+                     baker=None):
     """Build an HAnimHumanoid for ``armature`` with ``skinned`` meshes as skin.
 
     Skin vertices are expressed in armature space and pooled into one
     skinCoord list; each joint receives the vertex indices and weights of
     its vertex group. ``material_sink(material)`` registers a material and
-    returns its name. Returns (humanoid, skin geometries).
+    returns its name; ``baker`` (bake.NodeBaker) holds the meshes whose node colours were
+    baked. Returns (humanoid, skin geometries).
     """
     roots, joints = _build_joint_tree(armature, diagnostics)
     skin_geometries: list[IRMeshGeometry] = []
@@ -1000,17 +1006,20 @@ def extract_humanoid(armature, skinned, *, local_matrix, material_sink, use_tria
     displacers = {}     # shape key name -> (joint name, IRDisplacer): node board batch 11
 
     for mesh_obj in skinned:
-        mesh = mesh_obj.data
+        baked = baker.for_object(mesh_obj) if baker is not None else None
+        mesh = baked.mesh if baked is not None else mesh_obj.data
+        slots = baked.slots if baked is not None else mesh_obj.material_slots
         if use_triangulate and hasattr(mesh, "calc_loop_triangles"):
             mesh.calc_loop_triangles()
         geometries = extract_mesh_geometries(
             mesh,
             name=f"{mesh_obj.name}_skin",
-            material_slots=mesh_obj.material_slots,
+            material_slots=slots,
             use_triangulate=use_triangulate,
             use_normals=False,
             vertex_matrix=armature_inverse @ mesh_obj.matrix_world,
             include_loose=False,   # a skin shares one skinCoord; a PointSet has no index into it
+            color_slots=baked.color_slots if baked is not None else None,
         )
         group_names = [group.name for group in mesh_obj.vertex_groups]
         key_offsets = _hanim_key_offsets(mesh_obj, armature_inverse)
@@ -1030,7 +1039,7 @@ def extract_humanoid(armature, skinned, *, local_matrix, material_sink, use_tria
             geometry.coord_index = [index + offset if index >= 0 else -1 for index in geometry.coord_index]
             geometry.coord = []
             geometry.skin_coord_def = skin_def
-            slots = mesh_obj.material_slots
+            geometry.skin_coord_offset = offset
             material = slots[geometry.material_slot].material if slots and geometry.material_slot < len(slots) else None
             humanoid.skin_shapes.append(
                 IRShape(geometry_name=geometry.name, material_name=material_sink(material) if material else None)
@@ -1765,6 +1774,9 @@ def object_metadata(item, depth: int = 0) -> IRMetadataNode | None:
 
 def _analyzed_material(material):
     """``analyze_material`` plus the Metadata* node the importer kept on the Blender material."""
+    baked = getattr(material, "x3d_ir", None)      # bake.BakedMaterial: its look is finished
+    if baked is not None:
+        return baked
     analyzed = analyze_material(material)
     if analyzed:
         try:
@@ -2384,6 +2396,44 @@ def _sample_shape_key_morphs(scene, depsgraph, sources, geometries_by_key, *, fr
     return span / fps if written else None
 
 
+def _bake_node_colors(exported, held_only, skinned_names, is_evaluated, *, depsgraph, mode, size, use_instances, diagnostics):
+    """Bake the node colours of everything the export writes (bake.NodeBaker), before any of it is read."""
+    from . import bake
+    baker = bake.NodeBaker(mode=mode, size=size, analyze=_analyzed_material, diagnostics=diagnostics)
+    pending, seen = [obj for obj in exported if obj.name not in held_only], set()
+    instanced = []
+    for obj in pending:              # grows while it runs: the members of the collections that are instanced
+        if obj.name in seen:
+            continue
+        seen.add(obj.name)
+        if obj.type == "EMPTY" and obj.instance_type == "COLLECTION" and obj.instance_collection is not None:
+            pending.extend(obj.instance_collection.all_objects)
+        elif obj.type in MESH_LIKE_TYPES and text_for_object(obj) is None:
+            baker.bake_object(obj, depsgraph, evaluated=obj.name not in skinned_names and is_evaluated(obj))
+            if use_instances and obj.type == "MESH" and any(m.type in {"NODES", "PARTICLE_SYSTEM"} for m in obj.modifiers):
+                instanced.append(obj)
+    if instanced and depsgraph is not None:
+        # the same walk, and the same keys, as geometry_instances: the first instance of each mesh stands for all
+        keys, copies = {}, []
+        for item in depsgraph.object_instances:
+            if not item.is_instance or item.parent is None or item.parent.original not in instanced:
+                continue
+            source = item.object
+            if source.type != "MESH" or source.data is None:
+                continue
+            mine = keys.setdefault(item.parent.original.name, {})
+            pointer = source.data.as_pointer()
+            if pointer not in mine:
+                mine[pointer] = f"{item.parent.original.name}.instance{len(mine)}"
+                copied = baker.copy_instance(source, depsgraph)
+                if copied is not None:
+                    copies.append((mine[pointer], *copied, item.matrix_world.copy()))
+        for key, mesh, slots, matrix in copies:
+            baker.bake_instance(key, mesh, slots, matrix)
+    baker.report()
+    return baker
+
+
 def extract_scene(
     scene,
     *,
@@ -2400,6 +2450,10 @@ def extract_scene(
     use_animation: bool = False,
     animation_step: int = 1,
     use_renderable: bool = False,
+    node_colors: str = "OFF",
+    bake_size: int = 1024,
+    use_bake_sky: bool = False,
+    cleanup: list | None = None,
     metadata: dict | None = None,
     material_model: str | None = None,
     colour_space: str = 'AS_IS',
@@ -2410,6 +2464,9 @@ def extract_scene(
     matrix is relative to its exported parent; otherwise objects are written
     flat with world matrices. Meshes, curves, surfaces and text become
     IndexedFaceSets; lights and cameras become X3D lights and Viewpoints.
+
+    ``node_colors`` (IMAGE or COLOR) and ``use_bake_sky`` bake what only nodes can say (bake.py); the pictures live in
+    this file until the caller has written them, and then runs the functions added to ``cleanup``.
     """
 
     metadata = metadata or {}
@@ -2437,6 +2494,14 @@ def extract_scene(
     world = getattr(scene, "world", None)
     if ir_scene.background is None and world is not None and getattr(world, "color", None) is not None:
         ir_scene.background_color = tuple(max(0.0, min(1.0, float(channel))) for channel in _world_color(world)[:3])
+    cleanup = cleanup if cleanup is not None else []
+    if ir_scene.background is None and world is not None and use_bake_sky:
+        from . import bake
+        if bake.sky_needs_bake(world):
+            baked_sky, pictures = bake.bake_sky(scene, size=bake_size, global_matrix=global_matrix,
+                                                diagnostics=ir_scene.diagnostics)
+            cleanup.append(lambda: [bake.discard_picture(picture) for picture in pictures])
+            ir_scene.background = baked_sky
 
     exported = list(
         _iter_export_objects(
@@ -2505,6 +2570,27 @@ def extract_scene(
     skinned_names = {mesh.name for meshes in skinned_by_armature.values() for mesh in meshes}
     hanim_part_names = {part.name for armature in armatures for part in hanim_part_objects(armature, exported, skinned_names)}
 
+    def is_shape_key_morph(obj):
+        """A mesh whose only "modifier" is an animated shape key is written as its Basis plus a CoordinateInterpolator
+        (see _sample_shape_key_morphs) instead of the pose at the current frame."""
+        key_animation = getattr(getattr(obj.data, "shape_keys", None), "animation_data", None) if obj.type == "MESH" else None
+        # keyed or driven: a shape key moved only by a driver has no action but is animated all the same (crossing census)
+        return bool(use_animation and key_animation is not None and not obj.modifiers
+                    and (key_animation.action is not None or len(key_animation.drivers)))
+
+    def is_evaluated(obj):
+        """Its mesh is read from the depsgraph: not a mesh, or one with modifiers to apply."""
+        return obj.type != "MESH" or bool(use_mesh_modifiers and depsgraph is not None and not is_shape_key_morph(obj)
+                                          and obj.is_modified(scene, "PREVIEW"))
+
+    baker = None
+    if node_colors in {"IMAGE", "COLOR"}:
+        baker = _bake_node_colors(exported, held_only, skinned_names, is_evaluated, depsgraph=depsgraph, mode=node_colors,
+                                  size=bake_size, use_instances=use_mesh_modifiers, diagnostics=ir_scene.diagnostics)
+        cleanup.append(baker.cleanup)
+        if view_layer is not None:
+            view_layer.update()       # the copies came and went: the depsgraph is read again below
+
     def register_material(material):
         if material is None:
             return None
@@ -2515,17 +2601,37 @@ def extract_scene(
                 material_names.add(material.name)
         return material.name
 
+    def baked_shapes(obj, baked, shape_key_morph):
+        """The shapes of a mesh whose node colours were baked: read from the baked copy (bake.BakedMesh)."""
+        source_key = f"{obj.type}:{baked.key}"
+        source_keys.setdefault(source_key, obj.name)
+        if shape_key_morph:
+            morph_sources.setdefault(baked.key, obj)
+        geometries = geometries_by_key.get(baked.key)
+        if geometries is None:
+            geometries = extract_baked(baked, recorded_solid=obj.data.get(SOLID_PROPERTY) if obj.type == "MESH" else None)
+        return source_key, [IRShape(geometry_name=geometry.name, material_name=register_material(
+            baked.slots[geometry.material_slot].material if geometry.material_slot < len(baked.slots) else None))
+            for geometry in geometries]
+
+    def extract_baked(baked, recorded_solid=None):
+        if use_triangulate:
+            baked.mesh.calc_loop_triangles()
+        geometries = extract_mesh_geometries(baked.mesh, name=baked.key, material_slots=baked.slots,
+                                             use_triangulate=use_triangulate, use_normals=use_normals,
+                                             recorded_solid=recorded_solid, color_slots=baked.color_slots)
+        mark_triangle_sets(geometries, baked.mesh, use_triangulate)
+        geometries_by_key[baked.key] = geometries
+        ir_scene.geometries.extend(geometries)
+        return geometries
+
     def mesh_shapes(obj):
         """Return the IRShape list for a mesh-like object, extracting geometry on first sight."""
-        # A mesh whose only "modifier" is an animated shape key is written as its Basis plus a CoordinateInterpolator
-        # (see _sample_shape_key_morphs) instead of the pose at the current frame.
-        key_animation = getattr(getattr(obj.data, "shape_keys", None), "animation_data", None) if obj.type == "MESH" else None
-        # keyed or driven: a shape key moved only by a driver has no action but is animated all the same (crossing census)
-        shape_key_morph = bool(use_animation and key_animation is not None and not obj.modifiers
-                               and (key_animation.action is not None or len(key_animation.drivers)))
-        needs_eval = obj.type != "MESH" or bool(
-            use_mesh_modifiers and depsgraph is not None and not shape_key_morph and obj.is_modified(scene, "PREVIEW")
-        )
+        shape_key_morph = is_shape_key_morph(obj)
+        baked = baker.for_object(obj) if baker is not None else None
+        if baked is not None:
+            return baked_shapes(obj, baked, shape_key_morph)
+        needs_eval = is_evaluated(obj)
         geometry_key = obj.name if needs_eval else obj.data.name
         source_key = f"{obj.type}:{geometry_key}"
         source_keys.setdefault(source_key, obj.name)
@@ -2659,6 +2765,13 @@ def extract_scene(
             key = keys.get(pointer)
             if key is None:
                 key = keys[pointer] = f"{name_prefix}{obj.name}.instance{len(keys)}"
+                baked = baker.for_instance(key[len(name_prefix):]) if baker is not None else None
+                if baked is not None:
+                    instance_shapes[key] = [
+                        IRShape(geometry_name=geometry.name,
+                                material_name=register_material(baked.slots[geometry.material_slot].material))
+                        for geometry in geometries_by_key.get(key) or extract_baked(baked)]
+            if key not in instance_shapes:
                 mesh = source.data
                 slots = list(source.material_slots) or [SimpleNamespace(material=m) for m in mesh.materials]
                 if use_triangulate and hasattr(mesh, "calc_loop_triangles"):
@@ -2754,6 +2867,7 @@ def extract_scene(
                 material_sink=register_material,
                 use_triangulate=use_triangulate,
                 diagnostics=ir_scene.diagnostics,
+                baker=baker,
             )
             ir_scene.geometries.extend(skin_geometries)
 

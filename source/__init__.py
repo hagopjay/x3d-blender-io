@@ -476,6 +476,27 @@ class ExportX3D(bpy.types.Operator, ExportHelper):
         description=translate(lang, "normals_description"),
         default=False,
     )
+    node_colors: EnumProperty(
+        name=translate(lang, "node_colors"),
+        items=(('OFF', translate(lang, "node_colors_off"), translate(lang, "node_colors_off_description")),
+               ('IMAGE', translate(lang, "node_colors_image"), translate(lang, "node_colors_image_description")),
+               ('COLOR', translate(lang, "node_colors_color"), translate(lang, "node_colors_color_description"))),
+        default='OFF',
+        description=translate(lang, "node_colors_description"),
+    )
+    use_bake_sky: BoolProperty(
+        name=translate(lang, "bake_sky"),
+        description=translate(lang, "bake_sky_description"),
+        default=False,
+    )
+    bake_size: IntProperty(
+        name=translate(lang, "bake_size"),
+        description=translate(lang, "bake_size_description"),
+        default=1024,
+        min=16,
+        max=8192,
+        subtype='PIXEL',
+    )
     use_compress: BoolProperty(
         name=translate(lang, "compress"),
         description=translate(lang, "compress_description"),
@@ -781,6 +802,11 @@ def export_ui_mesh(layout, operator):
         line.prop(operator, "use_compress")
         sub = body.column()
         sub.enabled = operator.x3d_version in {'X3D40', 'X3D41'}
+        sub.prop(operator, "node_colors")
+        sub.prop(operator, "use_bake_sky")
+        row = sub.row()
+        row.enabled = operator.node_colors == 'IMAGE' or operator.use_bake_sky
+        row.prop(operator, "bake_size")
         sub.prop(operator, "use_animation")
         row = sub.row()
         row.enabled = operator.use_animation

@@ -257,8 +257,10 @@ def _rna_owner(group, datablock, node=None):
     return Owner(group=group, datablock=datablock.name, get=get, custom=custom, node=node)
 
 
-def _socket_owner(group, datablock, tree_node, node=None):
+def _socket_owner(group, datablock, tree_node, node=None, baked=False):
     def get(name):
+        if baked and name in ("Base Color link", "Emission Color link"):
+            return None        # bake.NodeBaker wrote what the nodes make
         if name.endswith(" link"):
             # "<input> link": the node that drives the input when it is one the export cannot carry (an image texture
             # crosses as an ImageTexture; a procedural node is flattened to the input's default value)
@@ -306,7 +308,8 @@ def collect_owners(ir_scene, scene) -> list[Owner]:
         elif obj.type == "CAMERA" and data is not None:
             add(("camera", data.name), _rna_owner("camera", data, node="Viewpoint"))
     for material in ir_scene.materials:
-        mat = bpy.data.materials.get(material.name)
+        baked = getattr(material, "baked_from", None)
+        mat = bpy.data.materials.get(baked or material.name)
         if mat is None:
             continue
         add(("material", mat.name), _rna_owner("material", mat, node="Appearance"))
@@ -314,7 +317,8 @@ def collect_owners(ir_scene, scene) -> list[Owner]:
         if tree is not None:
             bsdf = next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
             if bsdf is not None:
-                add(("principled", mat.name), _socket_owner("principled", mat, bsdf, node="PhysicalMaterial"))
+                add(("principled", mat.name), _socket_owner("principled", mat, bsdf, node="PhysicalMaterial",
+                                                            baked=baked is not None))
     for name in getattr(ir_scene, "render_hidden", ()):
         if ("object", name) not in seen:      # left out whole: only the switch that did it is reported
             add(("object", name), Owner(group="object", datablock=name, get={"hide_render": True}.__getitem__))
