@@ -79,9 +79,9 @@ Analyser, Arc2D, ArcClose2D, AudioClip, AudioDestination, BallJoint, Billboard, 
 | Class | Rows |
 |---|---:|
 | carried | 45 |
-| approximated | 13 |
+| approximated | 14 |
 | clamped | 5 |
-| dropped | 178 |
+| dropped | 177 |
 | editor_only | 27 |
 
 | Grade of the class claim | Rows |
@@ -138,7 +138,7 @@ Analyser, Arc2D, ArcClose2D, AudioClip, AudioDestination, BallJoint, Billboard, 
 | `light.sun:volume_factor` | dropped | `{"kind": "neq", "neutral": 1.0}` | per-light contribution factors of Blender's renderers |
 | `material:displacement_method` | dropped | `{"kind": "neq", "neutral": "BUMP"}` | displacement is not written |
 | `object:custom_property` | dropped | `{"kind": "neq", "neutral": null}` | a plain custom property on an object is not written; only Metadata the import recorded is carried (#70); the receipt counts the ones lost |
-| `object:hide_render` | dropped | `{"kind": "neq", "neutral": false}` | an object hidden in renders is still written, visible: only what the import hid (a Switch choice, a node with visible=false) is written invisible (extract.py, by design) |
+| `object:hide_render` | approximated | `{"kind": "neq", "neutral": false}` | an object hidden in renders is left out of the file, or written as a bare Transform when a written object is parented to it (Renderable Only, on by default); with the option off it is written, visible. Only what the import hid (a Switch choice, a node with visible=false) is written invisible |
 | `object:is_holdout` | dropped | `{"kind": "neq", "neutral": false, "when": {"in": ["MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES", "POINTCLOUD", "VOLUME"], "prop": "type"}}` | per-object ray visibility of Blender's renderers; X3D has no per-ray visibility |
 | `object:is_shadow_catcher` | dropped | `{"kind": "neq", "neutral": false, "when": {"in": ["MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES", "POINTCLOUD", "VOLUME"], "prop": "type"}}` | per-object ray visibility of Blender's renderers; X3D has no per-ray visibility |
 | `object:visible_camera` | dropped | `{"kind": "neq", "neutral": true, "when": {"in": ["MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES", "POINTCLOUD", "VOLUME"], "prop": "type"}}` | per-object ray visibility of Blender's renderers; X3D has no per-ray visibility |

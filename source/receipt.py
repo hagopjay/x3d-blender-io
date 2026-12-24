@@ -315,6 +315,9 @@ def collect_owners(ir_scene, scene) -> list[Owner]:
             bsdf = next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
             if bsdf is not None:
                 add(("principled", mat.name), _socket_owner("principled", mat, bsdf, node="PhysicalMaterial"))
+    for name in getattr(ir_scene, "render_hidden", ()):
+        if ("object", name) not in seen:      # left out whole: only the switch that did it is reported
+            add(("object", name), Owner(group="object", datablock=name, get={"hide_render": True}.__getitem__))
     for name, kind in getattr(ir_scene, "skipped_objects", ()):
         add(("object.skipped", name), Owner(group="object.skipped", datablock=name,
                                             get=lambda prop, kind=kind: kind if prop == "type" else None))

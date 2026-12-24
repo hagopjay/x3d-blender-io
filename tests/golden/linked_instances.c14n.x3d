@@ -1,8 +1,8 @@
 <X3D profile='Immersive' version='4.0'>
  <head>
   <component level='2' name='Shape'/>
-  <meta content='Reused geometry (DEF/USE): MESH:PartMesh->PartSource' name='info'/>
-  <meta content='sha256=4f53cda18c2baa0c0354bb5f9a3ecbe5 dropped=0 approximated=0 clamped=0 schema=x3d-blender-io.loss-receipt/1' name='x3d-blender-io.receipt'/>
+  <meta content='Left out 1 object(s) hidden from renders: PartSource.' name='info'/>
+  <meta content='sha256=bc2855adb1329199c1ec71c0bc10dcb3 dropped=0 approximated=1 clamped=0 schema=x3d-blender-io.loss-receipt/1' name='x3d-blender-io.receipt'/>
  </head>
  <Scene>
   <NavigationInfo headlight='false' type='"EXAMINE" "ANY"'/>
@@ -28,12 +28,6 @@
   </Transform>
   <Transform DEF='OB_Key' rotation='-0.70625 0.64191 0.2986 1.16486' scale='1 1 1' translation='4 6 4'>
    <DirectionalLight DEF='LA_Key' ambientIntensity='0' color='1 1 1' direction='0 0 -1' global='true' intensity='0.8' shadows='true'/>
-  </Transform>
-  <Transform DEF='OB_PartSource' rotation='-1 0 0 1.5708' scale='1 1 1' translation='0 0 0'>
-   <Shape>
-    <Appearance USE='APP_Steel'/>
-    <IndexedFaceSet USE='ME_PartMesh'/>
-   </Shape>
   </Transform>
  </Scene>
 </X3D>

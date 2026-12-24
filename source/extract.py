@@ -18,7 +18,7 @@ import os
 try:
     from .ir import IRAnimation, IRHumanoid, IRInstance, IRJoint, IRLight, IRMeshGeometry, IRMetadata, IRMetadataHost, IRMetadataNode, IRBackground, IRFog, IRTextureRef, IRScene, IRShape, IRTransform, IRViewpoint, IRGaussianSplats, IRInlineAsset
     from .hanim_names import HANIM_JOINT_PROPERTY, HANIM_NAMES_PROPERTY, map_bones
-    from .interaction import check_interactions, read_interaction, read_tour
+    from .interaction import TARGET_PROPERTY, check_interactions, read_interaction, read_tour
     from .material import analyze_material, pixel_image
     from . import budget
     from . import default_uv
@@ -30,7 +30,7 @@ try:
 except ImportError:  # pragma: no cover - standalone test fallback
     from ir import IRAnimation, IRHumanoid, IRInstance, IRJoint, IRLight, IRMeshGeometry, IRMetadata, IRMetadataHost, IRMetadataNode, IRBackground, IRFog, IRTextureRef, IRScene, IRShape, IRTransform, IRViewpoint, IRGaussianSplats, IRInlineAsset
     from hanim_names import HANIM_JOINT_PROPERTY, HANIM_NAMES_PROPERTY, map_bones
-    from interaction import check_interactions, read_interaction, read_tour
+    from interaction import TARGET_PROPERTY, check_interactions, read_interaction, read_tour
     from material import analyze_material, pixel_image
     import budget
     import default_uv
@@ -1638,6 +1638,68 @@ def is_lod_hidden(obj):
     return obj.get(LOD_HIDDEN_PROPERTY) is not None and bool(obj.hide_render)
 
 
+# what the import hid on purpose, and what is hidden as a stand-in for something else that is written: these keep their
+# own rules (Switch and LOD levels, visible="false", rigid body collidables), whatever Renderable Only says
+_HIDDEN_FOR_X3D = (LOD_HIDDEN_PROPERTY, SWITCH_HIDDEN_PROPERTY, VISIBLE_FALSE_PROPERTY, GROUP_CHAIN_PROPERTY,
+                   "x3d_collidable_only")
+
+
+def _rendered_objects(scene, view_layer):
+    """The names of the objects that reach a render through a collection: neither the collection nor one above it is
+    disabled in renders or excluded from the view layer. An object linked to two collections needs one of them."""
+    names = set()
+    root = getattr(view_layer, "layer_collection", None)
+    if root is not None and root.collection == scene.collection:
+        pending = [root]
+        while pending:
+            layer = pending.pop()
+            if layer.collection.hide_render or layer.exclude and layer is not root:
+                continue
+            names.update(obj.name for obj in layer.collection.objects)
+            pending.extend(layer.children)
+        return names
+    pending = [scene.collection]
+    while pending:
+        collection = pending.pop()
+        if collection.hide_render:
+            continue
+        names.update(obj.name for obj in collection.objects)
+        pending.extend(collection.children)
+    return names
+
+
+def _behaviour_objects(scene, objects):
+    """The names of the objects a ROUTE may show or move: those the behaviour graph's nodes point at, and the targets of
+    authored triggers (interaction.TARGET_PROPERTY). They are written even while hidden."""
+    names = {str(obj.get(TARGET_PROPERTY)) for obj in objects if obj.get(TARGET_PROPERTY)}
+    tree = getattr(scene, "x3d_behaviour_tree", None)
+    for node in getattr(tree, "nodes", None) or ():
+        for prop in ("x3d_object", "x3d_parent"):
+            target = getattr(node, prop, None)
+            if target is not None:
+                names.add(target.name)
+    return names
+
+
+def is_render_hidden(obj, rendered=None) -> bool:
+    """``obj`` is left out of renders by its own camera icon, or (``rendered``: _rendered_objects) by its collections'.
+
+    Not for a camera (the switch means nothing on one), an armature (never rendered itself), a rigid body (its own
+    rules, physics_export), anything the import hid (_HIDDEN_FOR_X3D), or an object whose visibility is animated."""
+    if obj.type in {"CAMERA", "ARMATURE"} or getattr(obj, "rigid_body", None) is not None:
+        return False
+    if any(obj.get(name) is not None for name in _HIDDEN_FOR_X3D):
+        return False
+    if not obj.hide_render and (rendered is None or obj.name in rendered):
+        return False
+    animation = obj.animation_data
+    if animation is not None:
+        curves = list(animation.drivers) + list(_action_fcurves(animation.action) if animation.action else ())
+        if any(curve.data_path == "hide_render" for curve in curves):
+            return False
+    return True
+
+
 def _iter_export_objects(scene, view_layer, *, use_selection, use_visible, use_active_collection):
     if use_active_collection and view_layer is not None:
         objects = view_layer.active_layer_collection.collection.all_objects
@@ -2337,6 +2399,7 @@ def extract_scene(
     use_normals: bool = False,
     use_animation: bool = False,
     animation_step: int = 1,
+    use_renderable: bool = False,
     metadata: dict | None = None,
     material_model: str | None = None,
     colour_space: str = 'AS_IS',
@@ -2384,6 +2447,29 @@ def extract_scene(
             use_active_collection=use_active_collection,
         )
     )
+    # Renderable Only: an object hidden from renders (a helper, a boolean cutter, a stand-in) is left out; one that a
+    # written object hangs from stays as a bare Transform, so its children keep their place
+    held_only: set[str] = set()
+    if use_renderable:
+        rendered = _rendered_objects(scene, view_layer)
+        wired = _behaviour_objects(scene, exported)
+        hidden = {obj.name for obj in exported if obj.name not in wired and is_render_hidden(obj, rendered)}
+        if hidden:
+            for obj in exported:
+                parent = obj.parent if obj.name not in hidden else None
+                while parent is not None and use_hierarchy:
+                    if parent.name in hidden:
+                        held_only.add(parent.name)
+                    parent = parent.parent
+            left_out = sorted(hidden - held_only)
+            exported = [obj for obj in exported if obj.name not in hidden or obj.name in held_only]
+            shown = ", ".join(left_out[:8]) + (f" and {len(left_out) - 8} more" if len(left_out) > 8 else "")
+            if left_out:
+                ir_scene.diagnostics.append(f"Left out {len(left_out)} object(s) hidden from renders: {shown}.")
+            if held_only:
+                ir_scene.diagnostics.append(f"Hidden from renders, written as a bare Transform for their children: "
+                                            f"{', '.join(sorted(held_only))}.")
+            ir_scene.render_hidden = left_out + sorted(held_only)
     # the rigid body world's helpers and constraint empties are written as physics, not as Transforms
     if not scene.get(RIGID_WORLD_PROPERTY):    # (a legacy-imported world keeps the batch 6/7 writer, see below)
         # the import's hidden wire stand-ins for a body (x3d_collidable_only) are written in the RigidBody, not as Transforms
@@ -2414,7 +2500,8 @@ def extract_scene(
     skipped_types: dict[str, int] = {}
     objects_by_name: dict[str, tuple] = {}
     armatures = [obj for obj in exported if obj.type == "ARMATURE"]
-    skinned_by_armature = {armature.name: _skinned_meshes(armature, exported) for armature in armatures}
+    skinned_by_armature = {armature.name: _skinned_meshes(armature, [obj for obj in exported if obj.name not in held_only])
+                           for armature in armatures}
     skinned_names = {mesh.name for meshes in skinned_by_armature.values() for mesh in meshes}
     hanim_part_names = {part.name for armature in armatures for part in hanim_part_objects(armature, exported, skinned_names)}
 
@@ -2540,6 +2627,8 @@ def extract_scene(
         for member in collection.all_objects:
             if member.type not in MESH_LIKE_TYPES or member.name in skinned_names or is_lod_hidden(member):
                 continue
+            if use_renderable and is_render_hidden(member):      # its own camera icon: the library may be out of the scene
+                continue
             built = build_instance(member, None, local_override=offset @ static_world_matrix(member),
                                    name_prefix=f"{name}.")
             if built is not None:
@@ -2653,7 +2742,11 @@ def extract_scene(
             objects_by_name.pop(obj.name, None)
             return None
 
-        if obj.type == "ARMATURE":
+        if obj.name in held_only and not name_prefix:
+            # hidden from renders: its Transform holds its children, no more
+            instance.object_type, instance.source_key = "EMPTY", f"EMPTY:{obj.name}"
+            ir_scene.object_names.append(obj.name)
+        elif obj.type == "ARMATURE":
             humanoid, skin_geometries = extract_humanoid(
                 obj,
                 skinned_by_armature.get(obj.name, []),

@@ -1678,9 +1678,9 @@
   },
   {
    "id": "object:hide_render",
-   "class": "dropped",
-   "x3d": "Shape.visible",
-   "reason": "an object hidden in renders is still written, visible: only what the import hid (a Switch choice, a node with visible=false) is written invisible (extract.py, by design)",
+   "class": "approximated",
+   "x3d": null,
+   "reason": "an object hidden in renders is left out of the file, or written as a bare Transform when a written object is parented to it (Renderable Only, on by default); with the option off it is written, visible. Only what the import hid (a Switch choice, a node with visible=false) is written invisible",
    "grade": "Confirmed",
    "receipt": {
     "kind": "neq",
