@@ -316,6 +316,9 @@ class IRAnimation:
     translations: list[tuple[float, float, float]] = field(default_factory=list)
     rotations: list[tuple[float, float, float, float]] = field(default_factory=list)
     scales: list[tuple[float, float, float]] = field(default_factory=list)
+    # Seconds of the target's own loop (an action marked cyclic), which gets a TimeSensor of that length; None: the
+    # scene's cycle_interval.
+    cycle: float | None = None
 
 
 @dataclass

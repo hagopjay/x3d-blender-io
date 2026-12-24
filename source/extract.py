@@ -14,6 +14,7 @@ import logging
 import json
 import math
 import os
+from dataclasses import replace
 
 try:
     from .ir import IRAnimation, IRHumanoid, IRInstance, IRJoint, IRLight, IRMeshGeometry, IRMetadata, IRMetadataHost, IRMetadataNode, IRBackground, IRFog, IRTextureRef, IRScene, IRShape, IRTransform, IRViewpoint, IRGaussianSplats, IRInlineAsset
@@ -981,15 +982,41 @@ def _build_joint_tree(armature, diagnostics=None):
     return roots, joints
 
 
+def _skin_source(mesh_obj, baker):
+    """(mesh, material slots) a skin is read from: the object's own, or the copy its node colours were baked on."""
+    baked = baker.for_object(mesh_obj) if baker is not None else None
+    return (baked.mesh, baked.slots) if baked is not None else (mesh_obj.data, mesh_obj.material_slots)
+
+
+def _skin_signature(armature, armature_inverse, skinned, baker):
+    """What decides a humanoid's skinCoord, weights and faces, or None when it cannot be shared (shape keys)."""
+    if not skinned:
+        return None
+    bones = tuple((bone.name, bone.parent.name if bone.parent else None, tuple(round(v, 6) for v in bone.head_local))
+                  for bone in armature.data.bones)
+    meshes = []
+    for mesh_obj in skinned:
+        mesh, slots = _skin_source(mesh_obj, baker)
+        if getattr(mesh_obj.data, "shape_keys", None) is not None:
+            return None
+        place = armature_inverse @ mesh_obj.matrix_world
+        meshes.append((mesh.name, tuple(round(v, 5) for row in place for v in row),
+                       tuple(group.name for group in mesh_obj.vertex_groups),
+                       tuple(bool(getattr(slot.material, "use_backface_culling", False)) for slot in slots)))
+    return bones, tuple(meshes)
+
+
 def extract_humanoid(armature, skinned, *, local_matrix, material_sink, use_triangulate=False, diagnostics=None,
-                     baker=None):
+                     baker=None, worn=None):
     """Build an HAnimHumanoid for ``armature`` with ``skinned`` meshes as skin.
 
     Skin vertices are expressed in armature space and pooled into one
     skinCoord list; each joint receives the vertex indices and weights of
     its vertex group. ``material_sink(material)`` registers a material and
     returns its name; ``baker`` (bake.NodeBaker) holds the meshes whose node colours were
-    baked. Returns (humanoid, skin geometries).
+    baked. ``worn`` remembers the skins already written: a second armature with the
+    same bones and the same meshes gets the first one's skinCoord and IndexedFaceSets
+    (DEF/USE), its own joints and its own materials. Returns (humanoid, skin geometries).
     """
     roots, joints = _build_joint_tree(armature, diagnostics)
     skin_geometries: list[IRMeshGeometry] = []
@@ -1003,12 +1030,24 @@ def extract_humanoid(armature, skinned, *, local_matrix, material_sink, use_tria
             diagnostics.append(f"Armature {armature.name!r}: spring bones not written ({exc}).")
     skin_def = f"hanim_{_safe_key(armature.name)}_skinCoord"
     armature_inverse = inverted64(armature.matrix_world, armature.name)
+    look = _skin_signature(armature, armature_inverse, skinned, baker) if worn is not None else None
+    if look is not None and look in worn:
+        first, parts = worn[look]
+        for joint, twin in zip(humanoid.iter_joints(), first.iter_joints()):
+            joint.skin_coord_index, joint.skin_coord_weight = twin.skin_coord_index, twin.skin_coord_weight
+        humanoid.skin_coord = first.skin_coord
+        for mesh_index, slot, geometry_name in parts:
+            slots = _skin_source(skinned[mesh_index], baker)[1]
+            material = slots[slot].material if slot < len(slots) else None
+            humanoid.skin_shapes.append(IRShape(geometry_name=geometry_name,
+                                                material_name=material_sink(material) if material else None))
+        return humanoid, []
+    parts = []
     displacers = {}     # shape key name -> (joint name, IRDisplacer): node board batch 11
 
-    for mesh_obj in skinned:
+    for mesh_index, mesh_obj in enumerate(skinned):
         baked = baker.for_object(mesh_obj) if baker is not None else None
-        mesh = baked.mesh if baked is not None else mesh_obj.data
-        slots = baked.slots if baked is not None else mesh_obj.material_slots
+        mesh, slots = _skin_source(mesh_obj, baker)
         if use_triangulate and hasattr(mesh, "calc_loop_triangles"):
             mesh.calc_loop_triangles()
         geometries = extract_mesh_geometries(
@@ -1044,7 +1083,10 @@ def extract_humanoid(armature, skinned, *, local_matrix, material_sink, use_tria
             humanoid.skin_shapes.append(
                 IRShape(geometry_name=geometry.name, material_name=material_sink(material) if material else None)
             )
+            parts.append((mesh_index, geometry.material_slot, geometry.name))
         skin_geometries.extend(geometries)
+    if look is not None:
+        worn[look] = (humanoid, parts)
     for joint_name, displacer in displacers.values():
         target = joints.get(joint_name) or (roots[0] if roots else None)
         if target is not None:
@@ -1232,6 +1274,7 @@ def extract_hanim_motions(armature, diagnostics=None):
         duration = hanim_parts.floats(fields.get("frameDuration", "0.1"))
         duration = duration[0] if duration else 0.1
         start, fps = float(record.get("start", 1)), float(record.get("fps", 24.0))
+        unit = hanim_parts.radians_per_unit(record)
         curves = _hanim_action_fcurves(action)
         bone_of = {}
         for bone in bones:
@@ -1271,7 +1314,7 @@ def extract_hanim_motions(armature, diagnostics=None):
                 new = list(old)
                 euler = None
                 if order is not None:
-                    seed = {hanim_parts.ROTATION_CHANNELS[name]: value for name, value in zip(channels, old)
+                    seed = {hanim_parts.ROTATION_CHANNELS[name]: value * unit for name, value in zip(channels, old)
                             if name in hanim_parts.ROTATION_CHANNELS}
                     euler = turn.to_euler(order, Euler((seed.get("X", 0.0), seed.get("Y", 0.0), seed.get("Z", 0.0)), order))
                 elif rotation_names and diagnostics is not None:
@@ -1281,9 +1324,10 @@ def extract_hanim_motions(armature, diagnostics=None):
                     if name in hanim_parts.POSITION_CHANNELS:
                         new[index] = float(translation[hanim_parts.POSITION_CHANNELS[name]])
                     elif name in hanim_parts.ROTATION_CHANNELS and euler is not None:
-                        new[index] = float(euler["XYZ".index(hanim_parts.ROTATION_CHANNELS[name])])
+                        new[index] = float(euler["XYZ".index(hanim_parts.ROTATION_CHANNELS[name])]) / unit
                 values[cells] = new
-        unchanged = len(values) == len(raw) and all(abs(a - b) <= 1e-4 for a, b in zip(values, raw))
+        near = 1e-4 if unit == 1.0 else 1e-3
+        unchanged = len(values) == len(raw) and all(abs(a - b) <= near for a, b in zip(values, raw))
         fields["_def"] = record.get("def") or ""
         motions.append(IRMotion(name=record.get("name") or "", fields=fields, values=values,
                                 raw_values=raw_text if unchanged else None))
@@ -2235,16 +2279,226 @@ def _can_move(obj, exported_parent, use_hierarchy) -> bool:
     return False
 
 
-def _sample_animation(scene, objects_by_name, *, use_hierarchy, global_matrix, frame_step=1, armatures=()):
+def _write_hanim_motions(scene, armatures, ir_scene, frame_step):
+    """Give each humanoid whose armature moves an HAnimMotion of it (hanim_motion.py); return those armatures' names."""
+    try:
+        from .emit_x3d40 import _nmtoken
+        from .hanim_motion import MotionSampler, motion_table
+    except ImportError:  # pragma: no cover - standalone test fallback
+        from emit_x3d40 import _nmtoken
+        from hanim_motion import MotionSampler, motion_table
+    *_, IRMotion, _IRSegment, _IRSite = _hanim_modules()
+    fps = scene.render.fps / scene.render.fps_base
+    sampled = MotionSampler(scene, frame_step).sample(armatures)
+    humanoids = {humanoid.name: humanoid for humanoid in ir_scene.humanoids}
+    tables: dict = {}            # armatures that share an action share its table: (joints, channels, values)
+    frames, scaled_names, loops = 0, [], 0
+    for armature in armatures:
+        result, humanoid = sampled.get(armature.name), humanoids.get(armature.name)
+        if result is None or humanoid is None:
+            continue
+        degrees, offsets, step, scaled, cyclic = result
+        written = {joint.name: _nmtoken(joint.hanim_name or joint.name, "joint") for joint in humanoid.iter_joints()}
+        names = [written[bone.name] for bone in armature.data.bones]
+        key = (id(degrees), tuple(names))
+        if key not in tables:
+            tables[key] = motion_table(names, degrees, offsets)
+            frames += len(degrees)
+        joints, channels, values = tables[key]
+        if not joints:           # it never leaves the rest pose
+            continue
+        action = armature.animation_data.action if armature.animation_data is not None else None
+        # a motion of its own for each humanoid, never a USE: a browser that plays a motion joins it to one humanoid's
+        # joints (X_ITE 16.9.3 moved 68 of 216 people that shared motions, all 216 with their own)
+        humanoid.motions.append(IRMotion(name=action.name if action is not None else f"{armature.name}_motion", raw_values=values,
+                                         fields={"loop": "true", "frameDuration": repr(round(step / fps, 7)),
+                                                 "startFrame": "0", "endFrame": str(len(degrees) - 1),
+                                                 "channels": channels, "joints": joints}))
+        loops += cyclic
+        if scaled > 1e-3:
+            scaled_names.append(armature.name)
+    written_count = sum(1 for armature in armatures if armature.name in humanoids and humanoids[armature.name].motions)
+    if written_count:
+        ir_scene.diagnostics.append(f"Armature animation: {written_count} HAnimMotion(s) from {len(tables)} sampled "
+                                    f"movement(s), {frames} frames, rotation channels in degrees; {loops} loop on their own cycle.")
+    if scaled_names:
+        ir_scene.diagnostics.append("HAnimMotion has no scale channels; the bones' scaling was left out of: "
+                                    + ", ".join(scaled_names[:8]) + ("..." if len(scaled_names) > 8 else "") + ".")
+    return set(sampled)
+
+
+def _own_cycle(obj, exported_parent, use_hierarchy):
+    """The (action, first frame, length) of an object that only its own action moves, one marked cyclic, else None."""
+    try:
+        from .hanim_motion import cycle_of, plain_action
+    except ImportError:  # pragma: no cover - standalone test fallback
+        from hanim_motion import cycle_of, plain_action
+    action = plain_action(obj)
+    cycle = cycle_of(action)
+    if cycle is None or len(obj.constraints) or obj.rigid_body is not None or obj.rotation_mode not in EULER_MODES:
+        return None
+    if obj.parent is not None and not (use_hierarchy and obj.parent is exported_parent and obj.parent_type == "OBJECT"):
+        return None
+    if any(abs(v) > 0.0 for v in (*obj.delta_location, *obj.delta_rotation_euler, *obj.delta_rotation_quaternion[1:])) \
+            or any(v != 1.0 for v in obj.delta_scale):
+        return None
+    return (action, *cycle)
+
+
+EULER_MODES = {"XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX", "QUATERNION", "AXIS_ANGLE"}
+
+
+def _sample_cycle(obj, own, scene, global_matrix, frame_step):
+    """(keys, transforms) of one cycle of ``obj``'s action from the scene's first frame on, read off its F-curves."""
+    import mathutils
+    try:
+        from .hanim_motion import slot_curves
+    except ImportError:  # pragma: no cover - standalone test fallback
+        from hanim_motion import slot_curves
+    action, start, length = own
+    curves = {(c.data_path, c.array_index): c for c in slot_curves(obj, action) if not c.mute}
+    count = max(4, int(round(length / max(1, frame_step))))
+    keys = [i / count for i in range(count + 1)]
+    mode = obj.rotation_mode
+    turn = {"QUATERNION": "rotation_quaternion", "AXIS_ANGLE": "rotation_axis_angle"}.get(mode, "rotation_euler")
+    before = global_matrix if obj.parent is None and global_matrix is not None else mathutils.Matrix()
+    if obj.parent is not None:
+        before = obj.matrix_parent_inverse
+    transforms = []
+    for key in keys[:-1]:
+        frame = start + (scene.frame_start + key * length - start) % length
+        value = {prop: [curves[prop, i].evaluate(frame) if (prop, i) in curves else own_value
+                        for i, own_value in enumerate(getattr(obj, prop))] for prop in ("location", turn, "scale")}
+        if mode == "QUATERNION":
+            rotation = mathutils.Quaternion(value[turn]).normalized()
+        elif mode == "AXIS_ANGLE":
+            rotation = mathutils.Quaternion(value[turn][1:], value[turn][0])
+        else:
+            rotation = mathutils.Euler(value[turn], mode).to_quaternion()
+        transforms.append(_matrix_transform(before @ mathutils.Matrix.LocRotScale(
+            mathutils.Vector(value["location"]), rotation, mathutils.Vector(value["scale"]))))
+    return keys, transforms + transforms[:1]       # a cycle ends where it starts
+
+
+# how far a dropped key may be from the line (or turn) between the keys that stay
+_REDUCE_LENGTH, _REDUCE_ANGLE = 1e-4, math.radians(0.02)
+
+
+def _turn_between(a, b):
+    """The angle between rows of unit quaternions, from their distance: the arc cosine of a float32 dot product is
+    already off by a twentieth of a degree for two equal ones."""
+    import numpy as np
+    gap = np.minimum(np.linalg.norm(a - b, axis=1), np.linalg.norm(a + b, axis=1))
+    return 4.0 * np.arcsin(np.clip(gap / 2.0, 0.0, 1.0))
+
+
+def _kept_keys(keys, values, turning):
+    """The indices a linear interpolator needs (Ramer-Douglas-Peucker): the others lie on the line between their
+    neighbours. Turns are compared as quaternions, and no two kept keys are more than a third of a circle apart."""
+    import numpy as np
+    keys, values = np.asarray(keys, dtype=float), np.asarray(values, dtype=float)
+    if turning:
+        half = values[:, 3:] / 2.0
+        values = np.concatenate([np.cos(half), values[:, :3] * np.sin(half)], axis=1)
+        sign = np.sign(np.einsum("ij,ij->i", values[1:], values[:-1]))
+        values[1:] *= np.cumprod(np.where(sign == 0.0, 1.0, sign))[:, None]
+        values /= np.linalg.norm(values, axis=1)[:, None]
+        travelled = np.concatenate([[0.0], np.cumsum(_turn_between(values[1:], values[:-1]))])
+    limit = _REDUCE_ANGLE if turning else _REDUCE_LENGTH * max(1.0, float(np.abs(values).max()) / 10.0)
+    keep, pending = {0, len(keys) - 1}, [(0, len(keys) - 1)]
+    while pending:
+        first, last = pending.pop()
+        if last - first < 2:
+            continue
+        inner = slice(first + 1, last)
+        share = ((keys[inner] - keys[first]) / (keys[last] - keys[first]))[:, None]
+        if turning:
+            if travelled[last] - travelled[first] > 2.0 * math.pi / 3.0:
+                middle = int(np.searchsorted(travelled, (travelled[first] + travelled[last]) / 2.0))
+                middle = min(max(middle, first + 1), last - 1)
+                keep.add(middle)
+                pending += [(first, middle), (middle, last)]
+                continue
+            angle = math.acos(min(1.0, max(-1.0, float(values[first] @ values[last]))))
+            if angle < 1e-6:
+                guess = np.repeat(values[first][None], last - first - 1, axis=0)
+            else:
+                guess = (np.sin((1.0 - share) * angle) * values[first] + np.sin(share * angle) * values[last]) / math.sin(angle)
+            off = _turn_between(guess, values[inner])
+        else:
+            off = np.linalg.norm(values[first] * (1.0 - share) + values[last] * share - values[inner], axis=1)
+        worst = int(off.argmax())
+        if off[worst] > limit:
+            keep.add(first + 1 + worst)
+            pending += [(first, first + 1 + worst), (first + 1 + worst, last)]
+    return sorted(keep)
+
+
+def _reduced(animation):
+    """``animation`` as one IRAnimation per channel, each with only the keys its interpolator needs."""
+    out = []
+    for channel in ("translations", "rotations", "scales"):
+        values = getattr(animation, channel)
+        if values:
+            kept = _kept_keys(animation.keys, values, channel == "rotations")
+            out.append(replace(animation, keys=[animation.keys[i] for i in kept], translations=[], rotations=[], scales=[]))
+            setattr(out[-1], channel, [values[i] for i in kept])
+    return out
+
+
+def _sample_animation(scene, objects_by_name, *, use_hierarchy, global_matrix, frame_step=1, armatures=(), reduce_keys=False):
     """Sample every exported object's local transform per frame.
 
     Returns (animations, cycle_interval). Objects whose transform never changes
-    produce no animation.
+    produce no animation. One that only its own cyclic action moves is sampled over
+    exactly that cycle and loops on it (IRAnimation.cycle).
     """
+    fps = scene.render.fps / scene.render.fps_base
+    cycles = {}
+    for name, (obj, parent) in objects_by_name.items():
+        own = _own_cycle(obj, parent, use_hierarchy)
+        if own is not None:
+            cycles[name] = (own[2] / fps, *_sample_cycle(obj, own, scene, global_matrix, frame_step))
+    looping = _moving_channels((name, keys, transforms, cycle) for name, (cycle, keys, transforms) in cycles.items())
+    sampled, cycle_interval = _sample_timeline(
+        scene, {name: pair for name, pair in objects_by_name.items() if name not in cycles}, fps=fps,
+        use_hierarchy=use_hierarchy, global_matrix=global_matrix, frame_step=frame_step, armatures=armatures)
+    animations = sampled + looping
+    if reduce_keys:
+        animations = [part for animation in animations for part in _reduced(animation)]
+    return animations, cycle_interval
+
+
+def _moving_channels(samples):
+    """An IRAnimation for each (name, keys, transforms, cycle) that moves, holding the channels that do."""
+    animations = []
+    for name, keys, transforms, cycle in samples:
+        first = transforms[0]
+        # within float32 noise is still: matrix_world @ inverse rounds differently each frame, so an exact != called
+        # every child of a moving parent "moving"
+        moving = any(not _close(t.translation, first.translation) for t in transforms)
+        rotating = any(not _close(t.rotation_axis_angle, first.rotation_axis_angle) for t in transforms)
+        scaling = any(not _close(t.scale, first.scale) for t in transforms)
+        if not (moving or rotating or scaling):
+            continue
+        animations.append(
+            IRAnimation(
+                target=name,
+                keys=keys,
+                translations=[t.translation for t in transforms] if moving else [],
+                rotations=[t.rotation_axis_angle for t in transforms] if rotating else [],
+                scales=[t.scale for t in transforms] if scaling else [],
+                cycle=cycle,
+            )
+        )
+    return animations
+
+
+def _sample_timeline(scene, objects_by_name, *, fps, use_hierarchy, global_matrix, frame_step, armatures):
+    """The objects and armatures that follow the scene's timeline: (animations, cycle interval)."""
     frame_start, frame_end = scene.frame_start, scene.frame_end
     if frame_end <= frame_start:
         return [], None
-    fps = scene.render.fps / scene.render.fps_base
     current = scene.frame_current
     step = max(1, int(frame_step))
     limit = budget.export_sample_limit()
@@ -2282,26 +2536,7 @@ def _sample_animation(scene, objects_by_name, *, use_hierarchy, global_matrix, f
     finally:
         scene.frame_set(current)
 
-    animations = list(joint_animations)
-    for name, transforms in samples.items():
-        first = transforms[0]
-        # within float32 noise is still: matrix_world @ inverse rounds differently each frame, so an exact != called
-        # every child of a moving parent "moving"
-        moving = any(not _close(t.translation, first.translation) for t in transforms)
-        rotating = any(not _close(t.rotation_axis_angle, first.rotation_axis_angle) for t in transforms)
-        scaling = any(not _close(t.scale, first.scale) for t in transforms)
-        if not (moving or rotating or scaling):
-            continue
-        animations.append(
-            IRAnimation(
-                target=name,
-                keys=keys,
-                translations=[t.translation for t in transforms] if moving else [],
-                rotations=[t.rotation_axis_angle for t in transforms] if rotating else [],
-                scales=[t.scale for t in transforms] if scaling else [],
-            )
-        )
-    return animations, span / fps
+    return joint_animations + _moving_channels((name, keys, transforms, None) for name, transforms in samples.items()), span / fps
 
 
 def _animated_by(obj) -> str | None:
@@ -2450,6 +2685,8 @@ def extract_scene(
     use_animation: bool = False,
     animation_step: int = 1,
     use_renderable: bool = False,
+    armature_animation: str = "INTERPOLATORS",
+    use_key_reduction: bool = False,
     node_colors: str = "OFF",
     bake_size: int = 1024,
     use_bake_sky: bool = False,
@@ -2742,6 +2979,7 @@ def extract_scene(
         return name
 
     instance_shapes: dict[str, list[IRShape]] = {}
+    worn_skins: dict = {}
 
     def geometry_instances(obj, name_prefix):
         """Child instances for what ``obj``'s modifiers instance (Geometry Nodes Instance on Points, ...).
@@ -2868,6 +3106,7 @@ def extract_scene(
                 use_triangulate=use_triangulate,
                 diagnostics=ir_scene.diagnostics,
                 baker=baker,
+                worn=worn_skins,
             )
             ir_scene.geometries.extend(skin_geometries)
 
@@ -2995,6 +3234,10 @@ def extract_scene(
     if active is not None:
         bind_first(ir_scene.instances, active.name)
 
+    in_motion: set[str] = set()      # armatures whose animation is an HAnimMotion: not sampled into interpolators too
+    if use_animation and armature_animation == "MOTION":
+        in_motion = _write_hanim_motions(scene, [a for a in armatures if not hanim_motion_active(a)], ir_scene, animation_step)
+
     if use_animation and (objects_by_name or armatures):
         ir_scene.animations, ir_scene.cycle_interval = _sample_animation(
             scene,
@@ -3002,7 +3245,9 @@ def extract_scene(
             use_hierarchy=use_hierarchy,
             global_matrix=global_matrix,
             frame_step=animation_step,
-            armatures=[armature for armature in armatures if not hanim_motion_active(armature)],
+            armatures=[armature for armature in armatures
+                       if armature.name not in in_motion and not hanim_motion_active(armature)],
+            reduce_keys=use_key_reduction,
         )
 
     # The viewpoint tour: cameras that carry x3d_tour_order, as Viewpoint poses in the exported frame.

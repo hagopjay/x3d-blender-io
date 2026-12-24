@@ -165,7 +165,7 @@ Analyser, Arc2D, ArcClose2D, AudioClip, AudioDestination, BallJoint, Billboard, 
 | `principled:Metallic link` | dropped | `{"kind": "neq", "neutral": null}` | a node other than an image texture drives Metallic: the export writes the input's own value; procedural textures are not baked (crossing census) |
 | `principled:Emission Color link` | dropped | `{"kind": "neq", "neutral": null}` | a node other than an image texture drives Emission Color: the export writes the input's own value, unless Node Colors is on, which bakes what the nodes make (bake.py) and leaves no entry (crossing census) |
 | `object.skipped:type` | dropped | `{"kind": "always"}` | an object of a type the X3D 4.0 path does not write (Grease Pencil, volumes, point clouds and the like) is left out of the file (crossing census) |
-| `object.animation:animation_data` | dropped | `{"kind": "always"}` | the Animation option is off, so objects that move (an action, a driver, or shape keys) are written at the current frame; one entry per export, its value the number of moving objects; with the option on, the motion becomes interpolators (crossing census) |
+| `object.animation:animation_data` | dropped | `{"kind": "always"}` | the Animation option is off, so objects that move (an action, a driver, or shape keys) are written at the current frame; one entry per export, its value the number of moving objects; with the option on, the motion becomes interpolators, or an HAnimMotion for an armature with Armature Animation set to HAnim Motion (crossing census) |
 
 ### Dropped with no per-scene entry
 

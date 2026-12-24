@@ -409,6 +409,19 @@ class ExportX3D(bpy.types.Operator, ExportHelper):
         max=100,
     )
 
+    armature_animation: EnumProperty(
+        name=translate(lang, "armature_animation"),
+        items=(('INTERPOLATORS', translate(lang, "armature_interpolators"), translate(lang, "armature_interpolators_description")),
+               ('MOTION', translate(lang, "armature_motion"), translate(lang, "armature_motion_description"))),
+        default='INTERPOLATORS',
+        description=translate(lang, "armature_animation_description"),
+    )
+    use_key_reduction: BoolProperty(
+        name=translate(lang, "key_reduction"),
+        description=translate(lang, "key_reduction_description"),
+        default=False,
+    )
+
     def _batch_mode_update(self, context):
         if self.batch_mode == 'SCENE' or self.batch_mode == 'COLLECTION':
             self.use_visible = False
@@ -811,6 +824,12 @@ def export_ui_mesh(layout, operator):
         row = sub.row()
         row.enabled = operator.use_animation
         row.prop(operator, "animation_step")
+        row = sub.row()
+        row.enabled = operator.use_animation
+        row.prop(operator, "armature_animation")
+        row = sub.row()
+        row.enabled = operator.use_animation
+        row.prop(operator, "use_key_reduction")
 
 def export_ui_external_resource(layout, operator):
     header, body = layout.panel("EXPORT_SCENE_OT_x3d_external_resource", default_closed=False)

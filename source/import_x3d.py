@@ -7451,7 +7451,7 @@ def _import_hanim_motions(armature, real, joint_bones):
         fields = _hanim_fields(motion, hanim_parts.MOTION_FIELDS)
         action[hanim_parts.MOTION_PROPERTY] = hanim_parts.dump(
             {"humanoid": armature.name, "name": motion_name, "def": motion.getDefName() or "", "order": number,
-             "fields": fields, "values": raw_values, "start": scene.frame_start, "fps": fps})
+             "fields": fields, "values": raw_values, "start": scene.frame_start, "fps": fps, "unit": "degree"})
         _hanim_assign_action(armature, action)
         first = first or action
         groups = hanim_parts.parse_channels(fields.get("channels", ""), fields.get("joints", ""))
@@ -7475,7 +7475,7 @@ def _import_hanim_motions(armature, real, joint_bones):
                     if channel in hanim_parts.POSITION_CHANNELS:
                         translation[hanim_parts.POSITION_CHANNELS[channel]] = value * conversion_scale
                     elif channel in hanim_parts.ROTATION_CHANNELS:
-                        rotation = rotation @ Matrix.Rotation(value, 4, hanim_parts.ROTATION_CHANNELS[channel])
+                        rotation = rotation @ Matrix.Rotation(math.radians(value), 4, hanim_parts.ROTATION_CHANNELS[channel])
                 bone = armature.data.bones[bone_name]
                 rest = bone.matrix_local
                 center = bone.head_local

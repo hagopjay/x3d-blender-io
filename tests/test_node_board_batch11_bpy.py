@@ -37,7 +37,7 @@ from test_node_board_batch_bpy import _valid
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests" / "node_board" / "gap_batch_11.x3d"
-FIXTURE_VALUES = [float(v) for v in "0 0 0 0 0 0 0 0 0 0 0.1 0 0 0 0 0 0.4 0 0 0 0 0 0 0 0 0.2 0".split()]
+FIXTURE_VALUES = [float(v) for v in "0 0 0 0 0 0 0 0 0 0 0.1 0 0 0 0 0 20 0 0 0 0 0 0 0 0 12 0".split()]
 
 
 def _floats(text):
@@ -110,9 +110,9 @@ class NodeBoardBatch11Tests(unittest.TestCase):
         fps = scene.render.fps / scene.render.fps_base
         scene.frame_set(scene.frame_start + round(0.5 * fps))       # frame 1 of the motion
         self.assertEqual([round(v, 4) for v in self._joint_matrix(armature, "HumanoidRoot").translation], [0.0, 0.1, 0.0])
-        scene.frame_set(scene.frame_start + round(1.0 * fps))       # frame 2: skullbase turned 0.2 about X
+        scene.frame_set(scene.frame_start + round(1.0 * fps))       # frame 2: skullbase turned 12 degrees about X
         turn = self._joint_matrix(armature, "skullbase").to_quaternion()
-        self.assertAlmostEqual(turn.angle, 0.2, places=4)
+        self.assertAlmostEqual(math.degrees(turn.angle), 12.0, places=3)
         self.assertEqual([round(abs(v), 4) for v in turn.axis], [1.0, 0.0, 0.0])
         self.assertEqual([round(v, 4) for v in self._joint_matrix(armature, "HumanoidRoot").translation], [0.0, 0.0, 0.0])
 
@@ -175,7 +175,7 @@ class NodeBoardBatch11Tests(unittest.TestCase):
         values = [float(v) for v in self._humanoid_part(root, "HAnimMotion").get("values").split()]
         expected = list(FIXTURE_VALUES)
         expected[10] = 0.3
-        self.assertEqual([round(v, 4) for v in values], expected)
+        self.assertEqual([round(v, 3) for v in values], expected)
 
     def test_parts_made_in_blender_are_written(self):
         armature = self._import()
