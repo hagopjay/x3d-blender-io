@@ -24,7 +24,7 @@ A density in Blender and an X3D `VolumeData` hold the same thing: numbers on a r
 
 ## Limits
 
-- Blender 5.0 or later. An older Blender keeps the old behaviour.
+- Blender 5.1 or later. An older Blender keeps the old behaviour: the file's VolumeData is carried and written back as it was.
 - One scalar grid per object: `density` first, or the one named in the object's `x3d_volume_grid` property. Others are reported.
 - Above 2^24 voxels, blocks are averaged and the report says so.
 - Overlapping volumes are blended one after the other in a browser, not mixed along the ray.

@@ -214,7 +214,7 @@ def volume_xml(stored, spacing, factor=1.0, offset=0.0, grid="density", backgrou
                f'<MetadataDouble name="background" value="{float(background)!r}"/><MetadataDouble name="voxel" value="{_floats(spacing)}"/>'
                f"{metadata}</MetadataSet>")
     if pixels is not None:
-        image = " ".join("0x%02X%02X%02X%02X" % tuple(p) for p in pixels)
+        image = " ".join(str(int.from_bytes(bytes(int(c) for c in p), "big")) for p in pixels)     # decimal: x3d.py reads no hexadecimal
         out.append('<OpacityMapVolumeStyle><PixelTexture containerField="transferFunction" repeatS="false" repeatT="false" '
                    f'image="{len(pixels)} 1 4 {image}"/></OpacityMapVolumeStyle>')
     url = '"data:application/octet-stream;base64,' + base64.b64encode(data).decode("ascii") + '"'

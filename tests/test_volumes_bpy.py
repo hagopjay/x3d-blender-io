@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     import bpy
     from mathutils import Euler, Matrix, Vector
-    HAVE_BPY = hasattr(bpy.types, "GeometryNodeFieldToGrid")
+    HAVE_BPY = hasattr(bpy.types, "GeometryNodeCubeGridTopology")
 except Exception:  # pragma: no cover - plain Python
     HAVE_BPY = False
 
@@ -22,7 +22,7 @@ HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n<X3D profile="Full" version="4.0
 PIXELS = '<VolumeData DEF="Cloud" dimensions="2 1 1"><PixelTexture3D containerField="voxels" image="1 2 2 1 0 85 170 255"/></VolumeData>'
 
 
-@unittest.skipUnless(HAVE_BPY, "Blender 5 grids not available")
+@unittest.skipUnless(HAVE_BPY, "needs Blender 5.1 or later: 5.0 cannot make a grid from voxels")
 class VolumeTests(unittest.TestCase):
     def setUp(self):
         from test_roundtrip_bpy import _register_extension

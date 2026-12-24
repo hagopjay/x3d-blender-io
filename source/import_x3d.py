@@ -9348,7 +9348,7 @@ def _make_volume(xml, owner, ancestry, top, routed, bpyscene, global_matrix, bas
     object is an Empty that holds nothing else. False when it stays carried as written."""
     import xml.etree.ElementTree as ElementTree
     from . import volume_bridge
-    if not volume_bridge.ready():
+    if not volume_bridge.can_build():
         return False
     root = ElementTree.fromstring(xml)
     label = root.get("DEF") or root.get("USE") or ""

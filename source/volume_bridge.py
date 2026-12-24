@@ -30,7 +30,17 @@ BIGGEST = 1 << 24                           # voxels written at full detail; abo
 
 
 def ready():
-    return hasattr(bpy.types, "GeometryNodeGridToPoints") and hasattr(bpy.types, "GeometryNodeFieldToGrid")
+    """Can a grid be read, and so written to X3D? Blender 5.1 and later."""
+    return _has("GridToPoints", "GridVoxelize", "GridInfo", "GetNamedGrid")
+
+
+def can_build():
+    """Can X3D's voxels become a grid? The same versions today; where it cannot, VolumeData stays carried as written."""
+    return ready() and _has("CubeGridTopology", "FieldToGrid", "InputVoxelIndex", "SetGridBackground", "SetGridTransform", "StoreNamedGrid")
+
+
+def _has(*nodes):
+    return all(hasattr(bpy.types, "GeometryNode" + n) for n in nodes)
 
 
 # -- small node trees ------------------------------------------------------------------------------------------------------
@@ -420,11 +430,12 @@ def build(name, values, spacing, grid="density", background=0.0, material=None, 
     made = next(s for s in fill.outputs if s.name == "Value")
     if background:
         made = _out(_node(tree, "GeometryNodeSetGridBackground", {"Grid": made, "Background": background}, data_type="FLOAT"))
-    empty = _node(tree, "FunctionNodeCompare", {}, data_type="FLOAT", operation="EQUAL")
-    a, b, e = (s for s in empty.inputs if s.enabled)
-    tree.links.new(_out(look_up), a)
-    b.default_value, e.default_value = background, 0.0
-    made = _out(_node(tree, "GeometryNodeGridDeactivateVoxels", {"Grid": made, "Selection": _out(empty)}, data_type="FLOAT"))
+    if _has("GridDeactivateVoxels"):             # 5.3: empty voxels take no room; before it they are stored, with the same values
+        empty = _node(tree, "FunctionNodeCompare", {}, data_type="FLOAT", operation="EQUAL")
+        a, b, e = (s for s in empty.inputs if s.enabled)
+        tree.links.new(_out(look_up), a)
+        b.default_value, e.default_value = background, 0.0
+        made = _out(_node(tree, "GeometryNodeGridDeactivateVoxels", {"Grid": made, "Selection": _out(empty)}, data_type="FLOAT"))
     place = _node(tree, "FunctionNodeCombineMatrix", {"Column 1 Row 1": spacing[0], "Column 2 Row 2": spacing[1], "Column 3 Row 3": spacing[2],
                                                      **{f"Column 4 Row {i + 1}": -(n - 1) / 2 * g for i, (n, g) in enumerate(zip((w, h, d), spacing))}})
     made = _out(_node(tree, "GeometryNodeSetGridTransform", {"Grid": made, "Transform": _out(place)}, data_type="FLOAT"), "Grid")
