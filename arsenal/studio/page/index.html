@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blenderizer Studio</title>
+<link rel="stylesheet" href="/page/studio.css">
+<header>
+  <h1>Blenderizer Studio</h1>
+  <nav id="missions" aria-label="Missions"></nav>
+  <div id="score" aria-live="polite"><b class="builder" id="sBuilder">0</b><span>builder</span><i></i><span>saboteur</span><b class="saboteur" id="sSaboteur">0</b></div>
+  <p id="seats"></p>
+</header>
+<main>
+  <section id="bench" aria-label="Node graph">
+    <div id="paper"><svg id="wires" aria-hidden="true"></svg><div id="nodes"></div></div>
+    <div class="tools">
+      <button id="add" title="Add a node (Shift A)">Add node</button><button id="fit" title="Frame the whole graph (Home)">Fit</button>
+      <button id="attack" title="Search every parameter range for a way to break this graph">Send the saboteur</button><button id="stop" hidden>Stop</button>
+      <span id="counts"></span>
+    </div>
+    <form id="finder" hidden><input id="find" placeholder="Search 364 Blender nodes" autocomplete="off" aria-label="Search nodes"><ul id="found"></ul></form>
+  </section>
+  <section id="world" aria-label="X3D result"><div id="view"></div><p id="shown"></p><a id="photo" hidden target="_blank" rel="noopener"><img alt="Cycles render of the finished world"></a></section>
+  <section id="controls" aria-label="Parameters"><h2>Parameters</h2><div id="params"></div></section>
+  <section id="ring" aria-label="Contract and hunt"><h2>The referee measures</h2><table id="contract"><tbody></tbody></table>
+    <canvas id="hunt" height="120" role="img" aria-label="Margin of every probe the saboteur tried"></canvas><p class="hint" id="huntSays">Each dot is one setting the saboteur tried. Below the line, the contract breaks.</p></section>
+  <section id="log" aria-label="What happened"><h2>What happened <a id="files" hidden>receipt</a></h2><ol id="feed"></ol>
+    <form id="ask"><input id="words" placeholder="Ask the builder for a change" aria-label="Ask the builder"><button>Ask</button></form></section>
+</main>
+<div id="toast" role="status"></div>
+<script src="/page/studio.js" type="module"></script>
+</html>
