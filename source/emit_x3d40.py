@@ -2103,6 +2103,13 @@ def head_meta(metadata: IRMetadata, generator: str, diagnostics=()) -> list[tupl
     return unique
 
 
+# X3DUOM 4.0 component levels of the VolumeRendering nodes above level 1
+_VOLUME_LEVELS = {**dict.fromkeys(("SegmentedVolumeData", "IsoSurfaceVolumeData", "BoundaryEnhancementVolumeStyle",
+                                   "EdgeEnhancementVolumeStyle", "ProjectionVolumeStyle", "SilhouetteEnhancementVolumeStyle",
+                                   "ToneMappedVolumeStyle"), 2),
+                  **dict.fromkeys(("BlendedVolumeStyle", "CartoonVolumeStyle", "ComposedVolumeStyle", "ShadedVolumeStyle"), 3)}
+
+
 def _components(ir_scene: IRScene, version: str, look=None) -> list[tuple[str, int]]:
     """(name, level) of every component statement the Immersive header needs, sorted by name.
 
@@ -2163,6 +2170,12 @@ def _components(ir_scene: IRScene, version: str, look=None) -> list[tuple[str, i
             components["PointingDeviceSensor" if interaction.trigger == "click" else "EnvironmentalSensor"] = 1
             if interaction.trigger == "click" and interaction.action == "viewpoint":
                 components["EventUtilities"] = 1
+    # a browser ignores the nodes of a component the file does not declare, so a volume needs its two (neither is in Immersive)
+    texts = [text for instance in ir_scene.iter_instances() for text in instance.carried] + list(getattr(ir_scene, "carried_root", None) or [])
+    if any("VolumeData" in text for text in texts):
+        nodes = {name for text in texts if "VolumeData" in text for name in re.findall(r"<(\w*(?:Volume\w+|Texture3D))\b", text)}
+        components["VolumeRendering"] = max((_VOLUME_LEVELS.get(name, 1) for name in nodes), default=1)
+        components["Texturing3D"] = 2 if "ImageTexture3D" in nodes else 1
     return sorted(components.items())
 
 

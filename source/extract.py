@@ -1495,6 +1495,14 @@ def _sound_bridge():
     return sound_bridge
 
 
+def _volume_bridge():
+    try:
+        from . import volume_bridge
+    except ImportError:  # pragma: no cover - standalone test fallback
+        import volume_bridge
+    return volume_bridge
+
+
 def is_bridged_speaker(obj) -> bool:
     """A Speaker the import made for a SpatialSound graph: written back as that graph, not as a Transform."""
     return getattr(obj, "type", None) == "SPEAKER" and isinstance(obj.get("x3d_sound_graph"), str)
@@ -2322,6 +2330,36 @@ def _sample_shape_key_morphs(scene, depsgraph, sources, geometries_by_key, *, fr
     return span / fps if written else None
 
 
+def _read_volumes(objects, diagnostics):
+    """{object name: (offset, VolumeData XML, report)} for every object that evaluates to a density.
+
+    Read before anything else is: reading a grid evaluates a small tree of its own, which rebuilds Blender's evaluated
+    data and would leave a mesh or object the export already holds pointing at freed memory."""
+    bridge = _volume_bridge()
+    if not bridge.ready():
+        return {}
+    pending, by_key, found = list(objects), {}, {}
+    seen = {obj.name_full for obj in pending}
+    for obj in pending:
+        if obj.type == "EMPTY" and obj.instance_collection is not None:
+            inside = [o for o in obj.instance_collection.all_objects if o.name_full not in seen]
+            seen |= {o.name_full for o in inside}
+            pending.extend(inside)
+            continue
+        if obj.type not in bridge.KINDS:
+            continue
+        key = bridge.shared_key(obj)
+        if key not in by_key:
+            try:
+                by_key[key] = bridge.describe(obj, diagnostics, {f[2]["def"] for f in by_key.values() if f})
+            except (bridge.core.VolumeError, RuntimeError) as exc:
+                diagnostics.append(f"Volume {obj.name!r} was not written: {exc}.")
+                by_key[key] = None
+        if by_key[key] is not None:
+            found[obj.name_full] = by_key[key]
+    return found
+
+
 def extract_scene(
     scene,
     *,
@@ -2384,6 +2422,9 @@ def extract_scene(
             use_active_collection=use_active_collection,
         )
     )
+    volumes = _read_volumes(exported, ir_scene.diagnostics)
+    if volumes and depsgraph is not None:
+        depsgraph.update()
     # the rigid body world's helpers and constraint empties are written as physics, not as Transforms
     if not scene.get(RIGID_WORLD_PROPERTY):    # (a legacy-imported world keeps the batch 6/7 writer, see below)
         # the import's hidden wire stand-ins for a body (x3d_collidable_only) are written in the RigidBody, not as Transforms
@@ -2602,6 +2643,24 @@ def extract_scene(
             ir_scene.diagnostics.append(f"Object {obj.name!r}: {skipped} instance(s) of non-mesh data were not written.")
         return children
 
+    def write_volume(obj, instance, local_matrix):
+        """The object's density, if it has one, as VolumeData among the carried nodes of its Transform. True if written."""
+        found = volumes.get(obj.name_full)
+        if found is None:
+            return False
+        offset, xml, _report = found
+        # X3D centres a volume on its node's origin; the grid's own offset goes into this Transform when nothing else is in it
+        alone = not instance.shapes and not instance.children and not instance.carried and not list(obj.children)
+        if alone:
+            instance.transform = _matrix_transform(local_matrix @ offset)
+            instance.carried = [xml]
+        elif offset == offset.__class__():
+            instance.carried = [*instance.carried, xml]
+        else:
+            instance.children.append(IRInstance(source_key=f"VOLUME:{instance.object_name}", object_name=f"{instance.object_name}.volume",
+                                                object_type="VOLUME", transform=_matrix_transform(offset), carried=[xml]))
+        return True
+
     def build_instance(obj, parent, local_override=None, name_prefix=""):
         if local_override is not None:
             local_matrix = local_override
@@ -2714,8 +2773,10 @@ def extract_scene(
                 instance.material_name = shapes[0].material_name
             else:
                 instance.no_faces = True
-                if not instance.children:
+                if not write_volume(obj, instance, local_matrix) and not instance.children:
                     ir_scene.diagnostics.append(f"Object {obj.name!r} has no exportable faces.")
+            if shapes:
+                write_volume(obj, instance, local_matrix)
             ir_scene.object_names.append(obj.name)
         elif obj.type == "LIGHT":
             # Light values are local to the object's Transform, which carries the matrix.
@@ -2740,6 +2801,8 @@ def extract_scene(
             inline_url = obj.get(INLINE_URL_PROPERTY)
             if inline_url:
                 instance.inline = IRInlineAsset(url=str(inline_url), source_path=inline_source_path(_session_uid(obj), str(inline_url)))
+            ir_scene.object_names.append(obj.name)
+        elif obj.type == "VOLUME" and write_volume(obj, instance, local_matrix):
             ir_scene.object_names.append(obj.name)
         else:
             skipped_types[obj.type] = skipped_types.get(obj.type, 0) + 1
