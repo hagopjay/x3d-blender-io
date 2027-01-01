@@ -1997,12 +1997,17 @@ def light_radius(data):
     return radius
 
 
+SMALLEST_BEAM_WIDTH = 0.0001     # radians; the 3.3 writer prints four decimals
+
+
 def imported_spot_cone(data):
     """(beamWidth, cutOffAngle) of a spot light imported from X3D: the inverse of the import's mapping
     (spot_size = 2 cutOffAngle, inner cone = beamWidth), so the file's cone comes back. A hard-edged cone
-    (beamWidth >= cutOffAngle in the file) comes back with beamWidth = cutOffAngle, which X3D draws the same."""
+    (beamWidth >= cutOffAngle in the file) comes back with beamWidth = cutOffAngle, which X3D draws the same. X3D
+    requires beamWidth > 0, so a spot that fades from its very centre (spot_blend 1) gets the smallest beam the
+    writers can print."""
     cut_off = float(data.spot_size) / 2.0
-    return cut_off * (1.0 - float(data.spot_blend)), cut_off
+    return max(cut_off * (1.0 - float(data.spot_blend)), SMALLEST_BEAM_WIDTH), cut_off
 
 
 def light_rgb(data):
