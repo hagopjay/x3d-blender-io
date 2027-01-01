@@ -451,6 +451,11 @@ class ExportX3D(bpy.types.Operator, ExportHelper):
         description=translate(lang, "visible_only_description"),
         default=False,
     )
+    use_renderable: BoolProperty(
+        name=translate(lang, "renderable_only"),
+        description=translate(lang, "renderable_only_description"),
+        default=True,
+    )
     use_active_collection: BoolProperty(
         name=translate(lang, "active_collection_only"),
         description=translate(lang, "active_collection_only_description"),
@@ -730,6 +735,9 @@ def export_ui_include(layout, operator):
         sublayout.prop(operator, "use_selection")
         sublayout.prop(operator, "use_visible")
         sublayout.prop(operator, "use_active_collection")
+        sub = body.column()
+        sub.enabled = operator.x3d_version in {'X3D40', 'X3D41'}
+        sub.prop(operator, "use_renderable")
 
         sublayout = body.column(heading="Include data")
         sublayout.enabled = True

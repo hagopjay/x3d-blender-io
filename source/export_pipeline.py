@@ -129,6 +129,8 @@ class ExportSettings:
     x3d_version: str = "X3D33"
     use_animation: bool = False
     animation_step: int = 1
+    # Leave out objects hidden from renders (extract.is_render_hidden); X3D 4.0 and 4.1 only
+    use_renderable: bool = False
     # 'AS_IS' or 'SRGB' after resolve_export_colour_space (see extract.display_colour)
     color_space: str = "AS_IS"
     # 'AUTO' (the scene's lighting model, else physical), 'CLASSIC' or 'PHYSICAL'; see extract.resolve_material_model
@@ -215,6 +217,7 @@ def save(context, settings: ExportSettings, writer: Callable[..., None]):
                 use_normals=settings.use_normals,
                 use_animation=settings.use_animation,
                 animation_step=settings.animation_step,
+                use_renderable=settings.use_renderable,
                 metadata=_scene_metadata(settings, export_file),
                 material_model=settings.material_model,
                 colour_space=settings.color_space,

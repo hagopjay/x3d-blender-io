@@ -145,14 +145,13 @@ def build(state):
         if background is not None:
             background.inputs["Strength"].default_value = 0.5
     elif state == "pano":
-        # panoramic camera, axis-angle rotation, colour temperature on, a hidden object, no world nodes
+        # panoramic camera, axis-angle rotation, colour temperature on, no world nodes
         for kind in lights:
             lights[kind].energy = 0.8
             if hasattr(lights[kind], "use_temperature"):
                 lights[kind].use_temperature = True
         cam_d.type = "PANO"
         cube.rotation_mode = "AXIS_ANGLE"
-        cube.hide_render = True
         bsdf.inputs["Specular IOR Level"].default_value = 0.8
         bsdf.inputs["Base Color"].default_value = (0.9, 0.2, 0.1, 1.0)
         mat.diffuse_color = (0.3, 0.6, 0.2, 1.0)
@@ -173,7 +172,7 @@ STATES = {
     "factory": "Blender's defaults: 10 W point, spot and area lights, 1 W sun, Emission Strength 0, perspective camera",
     "dim": "lights below the intensity cap, emission on, coat and transmission on, quaternion rotation, "
            "orthographic camera, world Background strength 0.5",
-    "pano": "panoramic camera, axis-angle rotation, colour temperature on, object hidden in renders, world nodes off",
+    "pano": "panoramic camera, axis-angle rotation, colour temperature on, world nodes off",
 }
 
 

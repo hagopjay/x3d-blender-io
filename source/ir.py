@@ -556,6 +556,8 @@ class IRScene:
     # that move while use_animation is off.
     skipped_objects: list[tuple[str, str]] = field(default_factory=list)
     unsampled_animation: list[tuple[str, str]] = field(default_factory=list)
+    # Objects hidden from renders that Renderable Only left out, or kept as a bare Transform for their children.
+    render_hidden: list[str] = field(default_factory=list)
     animations: list[IRAnimation] = field(default_factory=list)
     humanoids: list[IRHumanoid] = field(default_factory=list)
     splats: list[IRGaussianSplats] = field(default_factory=list)
