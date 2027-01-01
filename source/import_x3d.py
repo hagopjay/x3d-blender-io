@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import collections
 import json
 import logging
 from http.cookiejar import debug
@@ -9273,9 +9274,12 @@ def place_carried(items, bpyscene, global_matrix=None, base_dir=".", collection=
     An audio graph the sound bridge models is made audible (sound_bridge): a SpatialSound becomes a Speaker that keeps
     its XML instead, a destination graph stays carried and gets a sound strip."""
     import json
+    replaced = {}                                # an Empty made only to hold a volume -> the volume's own object
     if not items:
-        return
+        return replaced
     document = items[0][0].x3dNode.ownerDocument
+    in_transform = collections.Counter(id(owner_transform(ancestry)) for _node, ancestry, _xml in items)
+    volumes = {}
     routed = {route.getAttribute(end) for route in document.getElementsByTagName('ROUTE')
               for end in ('fromNode', 'toNode')}
     speakers = strips = 0
@@ -9290,6 +9294,11 @@ def place_carried(items, bpyscene, global_matrix=None, base_dir=".", collection=
             if owner is None:
                 logger.warning("%s %s: its Transform made no object; not carried", node.getSpec(), node.getDefName() or "")
                 continue
+        if node.getSpec() == 'VolumeData':
+            alone = top is not None and in_transform[id(owner_transform(ancestry))] == 1
+            if _bridge_volume(xml, replaced.get(owner, owner), ancestry, top, routed, bpyscene, global_matrix, base_dir,
+                              collection, volumes, alone, replaced):
+                continue                         # the volume object holds the voxels
         bridged = _bridge_sound(xml, owner, ancestry, top, routed, bpyscene, global_matrix, base_dir, collection)
         if bridged == "speaker":
             speakers += 1
@@ -9318,6 +9327,80 @@ def place_carried(items, bpyscene, global_matrix=None, base_dir=".", collection=
     if speakers or strips:
         logger.info("sound bridge: %d SpatialSound graph(s) as Speakers, %d destination graph(s) as sound strips",
                     speakers, strips)
+    return replaced
+
+
+def owner_transform(ancestry):
+    return next((a for a in reversed(ancestry) if a.getSpec() == 'Transform'), None)
+
+
+def _bridge_volume(xml, *args):
+    """_make_volume, or False: whatever goes wrong with one volume, its XML is carried and the import goes on."""
+    try:
+        return _make_volume(xml, *args)
+    except Exception as exc:
+        logger.warning("VolumeData: not made a volume (%s); carried as written", exc, exc_info=True)
+        return False
+
+
+def _make_volume(xml, owner, ancestry, top, routed, bpyscene, global_matrix, base_dir, collection, volumes, alone, replaced):
+    """VolumeData as a Blender volume (volume_bridge) under its Transform's object, or in that object's place when the
+    object is an Empty that holds nothing else. False when it stays carried as written."""
+    import xml.etree.ElementTree as ElementTree
+    from . import volume_bridge
+    if not volume_bridge.can_build():
+        return False
+    root = ElementTree.fromstring(xml)
+    label = root.get("DEF") or root.get("USE") or ""
+    if any(e.get("DEF") in routed for e in root.iter() if e.get("DEF")):
+        return False
+    if root.get("USE"):
+        first = volumes.get(root.get("USE"))
+        if first is None:
+            return False
+        made = first.copy()
+        (collection or bpyscene.collection).objects.link(made)
+    else:
+        try:
+            found = volume_bridge.core.read_volume(root, base_dir)
+        except (ValueError, OverflowError, MemoryError) as exc:     # VolumeError is a ValueError
+            logger.warning("VolumeData %s: %s; carried as written", label, exc)
+            return False
+        if not found["exact"]:
+            logger.info("VolumeData %s: its voxels are 8-bit pixels, read as 0 to 1", label)
+        name = owner.name if top is not None else label or "Volume"
+        made = volume_bridge.volume_object(found, name, collection or bpyscene.collection)
+        if label:
+            volumes[label] = made
+    if top is None:
+        made.matrix_world = global_matrix or Matrix()
+        return True
+    transform = ancestry[top].getRealNode()
+    if not (alone and owner.type == 'EMPTY' and owner.instance_type == 'NONE' and not owner.children and not owner.constraints
+            and owner.get(CARRIED_PROPERTY) is None):
+        made.parent = owner
+        made.matrix_parent_inverse.identity()
+        made.matrix_basis.identity()
+        return True
+    name = owner.name
+    made.parent, made.parent_type, made.parent_bone = owner.parent, owner.parent_type, owner.parent_bone
+    made.matrix_parent_inverse = owner.matrix_parent_inverse.copy()
+    made.rotation_mode = owner.rotation_mode
+    made.matrix_basis = owner.matrix_basis.copy()
+    for key in owner.keys():
+        made[key] = owner[key]
+    made.hide_render, made.hide_viewport = owner.hide_render, owner.hide_viewport
+    for place in [c for c in owner.users_collection if made.name not in c.objects]:
+        place.objects.link(made)
+    owners = getattr(transform, "hierarchy_owners", None)
+    if owners:
+        transform.hierarchy_owners = [(made if ob == owner else ob, anc) for ob, anc in owners]
+    if getattr(transform, "blendObject", None) == owner:
+        transform.blendObject = made
+    replaced[owner] = made
+    owner.name = name + ".x3d_replaced"          # removed by the caller, once nothing refers to it
+    made.name = name
+    return True
 
 
 def _bridge_sound(xml, owner, ancestry, top, routed, bpyscene, global_matrix, base_dir, collection):
@@ -9824,7 +9907,13 @@ def load_web3d(
         except Exception as exc:  # the objects are already in place; a failed rebuild leaves the flat import
             logger.error("Hierarchy rebuild failed, objects stay flat: %s", exc, exc_info=True)
     try:
-        place_carried(carried, bpyscene, global_matrix, os.path.dirname(os.path.abspath(filepath)), bpycollection)
+        replaced = place_carried(carried, bpyscene, global_matrix, os.path.dirname(os.path.abspath(filepath)), bpycollection)
+        if replaced:
+            switch_members = [(replaced.get(ob, ob), branches) for ob, branches in switch_members]
+            lod_members[:] = [(replaced.get(ob, ob), path) for ob, path in lod_members]
+            visible_false = [replaced.get(ob, ob) for ob in visible_false]
+            for empty in list(replaced):
+                bpy.data.objects.remove(empty)
     except Exception as exc:  # carrying must never stop an import
         logger.error("Carried nodes not kept: %s", exc, exc_info=True)
 
