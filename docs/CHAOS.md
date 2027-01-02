@@ -148,7 +148,7 @@ token), a crash or refusal at each later step, `fixed-point-drift`, and `ok`. Al
 - `float32-noise`: the last digit of a float32 moved (relative 1e-6, absolute 2e-5). Lines are aligned first (difflib),
   so one added line is reported as itself.
 - `budget-resampled`: the export hit its animation sample budget and said so.
-- `float32-range`: a 1e30 or 1e-30 location or scale, or inf, which Blender's float32 matrices cannot carry through a
+- `float32-range`: a 1e30 or 1e-30 location (set or keyed) or scale, or inf, which Blender's float32 matrices cannot carry through a
   parent.
 - `info-meta-names`: the `info` meta lists Blender datablock names, which Blender suffixes on import (`.001`).
 
