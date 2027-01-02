@@ -307,9 +307,10 @@ def op_animation(bpy, rng):
     if choice == 0:
         obj.location = (0, 0, 0)
         obj.keyframe_insert("location", frame=5)
-        obj.location = (rng.choice(EXTREMES), 0, 0)
+        value = rng.choice(EXTREMES)
+        obj.location = (value, 0, 0)
         obj.keyframe_insert("location", frame=10)
-        what = "a location key with an extreme value"
+        what = f"a location key with an extreme value, {value!r}"
     elif choice == 1:
         scene.frame_start, scene.frame_end = 50, 10
         obj.keyframe_insert("location", frame=1)
@@ -689,8 +690,8 @@ def classify(row: dict) -> str:
             # the info meta lists Blender datablock names, which Blender suffixes on import (SplitMesh.001) and the
             # DEF spells SplitMesh_001: a log line, not scene data; listed, not gated
             return "info-meta-names"
-        if row.get("op") in ("transform_extreme", "zero_scale") and _beyond_float32(row.get("what", "")):
-            # a 1e30 location or scale, or a 1e-30 one under a parent: Blender holds object matrices in float32
+        if row.get("op") in ("transform_extreme", "zero_scale", "animation") and _beyond_float32(row.get("what", "")):
+            # a 1e30 location (set or keyed) or scale, or a 1e-30 one under a parent: Blender holds object matrices in float32
             # (7 digits, products overflow past 3.4e38), so composing it with a child's matrix cannot round-trip;
             # listed, not gated (an exact 0 scale is gated: matrix_safety.decompose_exact keeps it)
             return "float32-range"
