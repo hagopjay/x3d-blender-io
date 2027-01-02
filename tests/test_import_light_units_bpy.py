@@ -630,6 +630,21 @@ class ImportLightUnitsTests(unittest.TestCase):
             self.assertAlmostEqual(float(root.find(".//DirectionalLight").attrib["intensity"]), 0.9, places=3,
                                    msg=version)
 
+    def test_a_spot_that_fades_from_its_centre_keeps_a_legal_beam(self):
+        # X3D: 0 < beamWidth. Files with 0 or a negative beam import as spot_blend 1, and the export gate refused them.
+        import bpy
+        for beam in ("-1", "0"):
+            self._import("<SpotLight DEF='Spot' location='0 0 0' beamWidth='%s' cutOffAngle='0.6' global='true'/>\n"
+                         % beam + _box(CLASSIC, z=-2))
+            for version in ("X3D40", "X3D33"):
+                path = os.path.join(self.tmpdir, "beam_%s.x3d" % version)
+                self.assertEqual(bpy.ops.export_scene.x3d(filepath=path, x3d_version=version, use_selection=False),
+                                 {"FINISHED"})
+                spot = ET.parse(path).getroot().find(".//SpotLight").attrib
+                self.assertGreater(float(spot["beamWidth"]), 0.0, msg=(beam, version))
+                self.assertAlmostEqual(float(spot["beamWidth"]), 0.0001, places=6, msg=(beam, version))
+                self.assertAlmostEqual(float(spot["cutOffAngle"]), 0.6, places=4, msg=(beam, version))
+
 
 if __name__ == "__main__":
     unittest.main()
