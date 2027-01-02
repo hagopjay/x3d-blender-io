@@ -32,9 +32,16 @@ def main() -> int:
         return 2
     sys.path.insert(0, src)
     from lxml import etree
-    from validation.profile import check_profile
-    from validation.semantic import validate_semantic
-    from validation.validate import validate_xml
+    try:  # main keeps the package in src/x3d_mcp/ since 15 December 2026
+        from x3d_mcp.validation.profile import check_profile
+        from x3d_mcp.validation.semantic import validate_semantic
+        from x3d_mcp.validation.validate import validate_xml
+    except ModuleNotFoundError as missing:  # integration/validator-fixes keeps it directly in src/
+        if missing.name != "x3d_mcp":
+            raise
+        from validation.profile import check_profile
+        from validation.semantic import validate_semantic
+        from validation.validate import validate_xml
 
     try:
         commit = subprocess.run(["git", "-C", src, "rev-parse", "--short", "HEAD"],
