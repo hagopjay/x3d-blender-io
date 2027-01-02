@@ -743,6 +743,13 @@ def _geometry_xml(geometry, defs: _DefNames, indent):
         order = layout[2]
     else:
         attrs = [f'DEF="{geometry_def}"', f'coordIndex="{_fmt_ints(geometry.coord_index)}"']
+        if geometry.skin_coord_offset:
+            # a skin's coordIndex points into the skinCoord every part shares; its other arrays start at this part
+            own = _fmt_ints([index - geometry.skin_coord_offset if index >= 0 else -1 for index in geometry.coord_index])
+            for name, values in (("normalIndex", geometry.normal), ("texCoordIndex", geometry.tex_coord),
+                                 ("colorIndex", geometry.color)):
+                if values:
+                    attrs.append(f'{name}="{own}"')
     if not geometry.solid:
         attrs.append('solid="false"')
     if not layout and geometry.crease_angle is not None and geometry.crease_angle > 0.0:
@@ -987,6 +994,10 @@ def _background_xml(background, indent, *, output_dir=None):
     transparency = clip([background.transparency], 1.0)[0]
     if transparency:
         attrs.append(f'transparency="{_fmt(transparency)}"')
+    for face, ref in sorted(getattr(background, "faces", {}).items()):
+        url = _texture_url(ref, output_dir)
+        if url:
+            attrs.append(f"{face}='{_mfstring([url])}'")
     if getattr(background, "node", "Background") == "TextureBackground":
         # no DEF: the faces are written in a fixed order, so the image names a re-import gives them do not move
         # DEF labels from one round trip to the next (a material sharing the image still writes its own)

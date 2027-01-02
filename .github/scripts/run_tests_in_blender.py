@@ -50,4 +50,11 @@ result = unittest.TextTestRunner(verbosity=2).run(suite)
 if result.testsRun == 0:
     print("[run_tests] no tests ran", file=sys.stderr)
     sys.exit(1)
-sys.exit(0 if result.wasSuccessful() else 1)
+status = 0 if result.wasSuccessful() else 1
+if have_bpy and not bpy.app.binary_path:
+    # The bpy 4.5 wheel (not Blender itself) can wait for ever in its own exit handlers once Cycles has run: the results
+    # are printed, so leave without them.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(status)
+sys.exit(status)

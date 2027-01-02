@@ -56,7 +56,7 @@ def resolve_texture_urls(ir_scene, export_file: str, path_mode: str, copy_set: s
             )
             target = os.path.join(base_dst, bpy.path.clean_name(os.path.splitext(image.name)[0]) + ext)
             try:
-                image.save(filepath=target)
+                image.save(filepath=target, **({"quality": 92} if image.get("x3d_baked") else {}))
             except TypeError:  # older API without the filepath keyword
                 previous = image.filepath_raw
                 image.filepath_raw = target
@@ -131,6 +131,10 @@ class ExportSettings:
     animation_step: int = 1
     # Leave out objects hidden from renders (extract.is_render_hidden); X3D 4.0 and 4.1 only
     use_renderable: bool = False
+    # Bake node colours (OFF, IMAGE or COLOR) and the sky's nodes (bake.py), pictures of this many pixels a side
+    node_colors: str = "OFF"
+    use_bake_sky: bool = False
+    bake_size: int = 1024
     # 'AS_IS' or 'SRGB' after resolve_export_colour_space (see extract.display_colour)
     color_space: str = "AS_IS"
     # 'AUTO' (the scene's lighting model, else physical), 'CLASSIC' or 'PHYSICAL'; see extract.resolve_material_model
@@ -200,6 +204,14 @@ def save(context, settings: ExportSettings, writer: Callable[..., None]):
         return os.path.join(export_dir, f"{bpy.path.clean_name(name)}{suffix}")
 
     def run_writer(export_file, depsgraph, local_scene, view_layer, settings=settings):
+        cleanup = []        # what the export made in this file and has to take out again (baked pictures and meshes)
+        try:
+            write_file(export_file, depsgraph, local_scene, view_layer, settings, cleanup)
+        finally:
+            for undo in reversed(cleanup):
+                undo()
+
+    def write_file(export_file, depsgraph, local_scene, view_layer, settings, cleanup):
         ir_scene = None
         copy_set = set()
         if settings.use_modern_path:
@@ -218,6 +230,10 @@ def save(context, settings: ExportSettings, writer: Callable[..., None]):
                 use_animation=settings.use_animation,
                 animation_step=settings.animation_step,
                 use_renderable=settings.use_renderable,
+                node_colors=settings.node_colors,
+                use_bake_sky=settings.use_bake_sky,
+                bake_size=settings.bake_size,
+                cleanup=cleanup,
                 metadata=_scene_metadata(settings, export_file),
                 material_model=settings.material_model,
                 colour_space=settings.color_space,
