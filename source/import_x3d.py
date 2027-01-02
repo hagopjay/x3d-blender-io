@@ -1632,6 +1632,15 @@ class x3dNode(vrmlNode):
         return self.getRealNode().x3dNode.toxml()
 
 
+# The import walks a node's ancestors, so its time and memory grow with the square of the depth: 5,000 nested Groups take
+# 3 s, 20,000 took 72 s and 40,000 ran a 16 GB machine out of memory. Deeper than this, a file is refused as it is read.
+MAX_NESTING = 10000
+
+
+class NestedTooDeeply(Exception):
+    """An XML file nests its elements deeper than MAX_NESTING."""
+
+
 def _make_sax_parser():
     """An Expat SAX parser with reparse deferral switched off.
 
@@ -1725,6 +1734,8 @@ def x3d_parse(path):
     def set_content_handler(dom_handler):
         def startElementNS(name, tagName, attrs):
             orig_start_cb(name, tagName, attrs)
+            if len(dom_handler.elementStack) > MAX_NESTING:
+                raise NestedTooDeeply
             cur_elem = dom_handler.elementStack[-1]
             cur_elem.parse_position = (parser._parser.CurrentLineNumber, parser._parser.CurrentColumnNumber)
 
@@ -1744,7 +1755,10 @@ def x3d_parse(path):
         return parser
 
     _note_protos(b'ProtoDeclare' in raw or b'ProtoInstance' in raw or b'ExternProtoDeclare' in raw)
-    doc, why = _parse_bytes(raw, make_parser, path)
+    try:
+        doc, why = _parse_bytes(raw, make_parser, path)
+    except NestedTooDeeply:
+        return None, f'{os.path.basename(path)} is nested too deeply to import (more than {MAX_NESTING:,} levels)'
     if doc is None:
         return None, why
 
@@ -4096,7 +4110,7 @@ def unlit_surface_material(bpymat, vertex_colours=None):
     if bsdf is None:
         return bpymat
     mat = bpymat.copy()
-    mat.name = bpymat.name + "_unlit"
+    mat.name = _suffixed(bpymat.name, "_unlit")
     tree = mat.node_tree
     bsdf = next(n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED')
     out = next((n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None) \
@@ -4164,6 +4178,17 @@ def unlit_pbr_material(bpymat, bsdf, emissive):
 physical_colour_cache = {}
 
 
+_moved_aside = {}         # the name a source gave up in _name_derived_material, by the name it has now
+
+
+def _suffixed(name, suffix):
+    """``name`` + ``suffix``, with ``name`` cut where the whole would pass Blender's name limit (63 bytes before 5.0,
+    255 since). Blender cuts the end, so a 63-byte name lost the suffix, clashed with its source, and each round trip
+    wrote another name (nightly scene chaos, seed 39, Blender 4.5)."""
+    room = (255 if bpy.app.version >= (5, 0, 0) else 63) - len(suffix.encode("utf-8"))
+    return name.encode("utf-8", "surrogateescape")[:room].decode("utf-8", "ignore") + suffix
+
+
 _derived_materials = []   # (source, variant, suffix) made by this import; see settle_derived_material_names
 
 
@@ -4185,10 +4210,10 @@ def settle_derived_material_names():
             continue
         source, variant, suffix = entries[0]
         try:
-            if source.users or not variant.users or variant.name != source.name + suffix:
+            if source.users or not variant.users or variant.name != _suffixed(source.name, suffix):
                 continue
             want = source.name
-            source.name = want + ".source"
+            source.name = _suffixed(want, ".source")
             variant.name = want
         except ReferenceError:
             continue
@@ -4203,10 +4228,11 @@ def _name_derived_material(mat, source, suffix):
     if source is not None and suffix == "_colour":
         _derived_materials.append((source, mat, suffix))
     if source is None or not source.name.endswith(suffix):
-        mat.name = (source.name if source is not None else mat.name) + suffix
+        mat.name = _suffixed(source.name if source is not None else mat.name, suffix)
         return
     want = source.name
-    source.name = want + ".source"
+    source.name = _suffixed(want, ".source")
+    _moved_aside[source.name] = want
     mat.name = want
 
 
@@ -4354,7 +4380,7 @@ def line_point_material(name, rgb, alpha=1.0, colours=None, source=None):
     if hit is not None:
         return hit
     # "<name>_lines", as the export names a mesh's loose edges, but never twice (see _name_derived_material)
-    mat = bpy.data.materials.new(name + "_lines")
+    mat = bpy.data.materials.new(_suffixed(name, "_lines"))
     if source is not None and source.name == name:
         _name_derived_material(mat, source, "_lines")
     elif name.endswith("_lines"):
@@ -6389,7 +6415,7 @@ def importShape(bpycollection, node, ancestry, global_matrix, solidify, solidify
         if geom_spec in LINE_POINT_SPECS:
             rgb, alpha = x3d_unlit_colour(appr, ancestry)
             # a source moved aside by _name_derived_material keeps its cache key
-            name = bpymat.name.removesuffix(".source") if bpymat is not None else (vrmlname or geom_spec)
+            name = _moved_aside.get(bpymat.name, bpymat.name) if bpymat is not None else (vrmlname or geom_spec)
             bpymat = line_point_material(name, rgb, alpha, line_colour_kind(bpydata), source=bpymat)
             line_properties = appr.getChildBySpec('LineProperties') if appr is not None else None
             line_width = line_properties.getFieldAsFloat('linewidthScaleFactor', None, ancestry) if line_properties else None
@@ -10175,6 +10201,7 @@ def load(context,
     objects_before = {ob.name for ob in bpy.data.objects}
     actions_before = {action.name for action in bpy.data.actions}
     _derived_materials.clear()
+    _moved_aside.clear()
     load_errors.clear()
     _VRML_INLINE_STACK.clear()
     global _transform_cache_on
