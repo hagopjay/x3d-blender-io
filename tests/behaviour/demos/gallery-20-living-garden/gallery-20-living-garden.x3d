@@ -128,7 +128,7 @@
     <Transform DEF="Glim6" translation="4.90 1.80 0.80" visible="false"><Shape><Appearance><PhysicalMaterial baseColor="0.9 1.0 0.3" emissiveColor="0.9 1.0 0.2" roughness="0.3" /></Appearance><Sphere radius="0.07" /></Shape></Transform>
     <Transform DEF="Glim7" translation="6.80 1.30 1.90" visible="false"><Shape><Appearance><PhysicalMaterial baseColor="0.9 1.0 0.3" emissiveColor="0.9 1.0 0.2" roughness="0.3" /></Appearance><Sphere radius="0.07" /></Shape></Transform>
     <TimeSensor DEF="Day" cycleInterval="30.0" loop="true" />
-    <ColorInterpolator DEF="SkyTint" key="0 0.3 0.45 0.55 0.85 0.95 1" keyValue="0.450 0.750 1.000 0.950 0.750 0.500 0.500 0.300 0.450 0.040 0.050 0.160 0.040 0.050 0.160 0.900 0.600 0.550 0.450 0.750 1.000" />
+    <ColorInterpolator DEF="SkyTint" key="0 0.075 0.15 0.225 0.3 0.3375 0.375 0.4125 0.45 0.475 0.5 0.525 0.55 0.85 0.875 0.9 0.925 0.95 0.9625 0.975 0.9875 1" keyValue="0.450 0.750 1.000 0.575 0.750 0.875 0.700 0.750 0.750 0.825 0.750 0.625 0.950 0.750 0.500 0.837 0.637 0.487 0.725 0.525 0.475 0.613 0.412 0.463 0.500 0.300 0.450 0.385 0.237 0.378 0.270 0.175 0.305 0.155 0.112 0.232 0.040 0.050 0.160 0.040 0.050 0.160 0.255 0.188 0.258 0.470 0.325 0.355 0.685 0.462 0.453 0.900 0.600 0.550 0.787 0.637 0.663 0.675 0.675 0.775 0.562 0.713 0.887 0.450 0.750 1.000" />
     <ROUTE fromNode="Day" fromField="fraction_changed" toNode="SkyTint" toField="set_fraction" />
     <ColorInterpolator DEF="SunTint" key="0 0.3 0.45 0.55 0.85 0.95 1" keyValue="1.000 0.970 0.900 1.000 0.700 0.400 0.600 0.350 0.500 0.150 0.200 0.450 0.150 0.200 0.450 1.000 0.700 0.550 1.000 0.970 0.900" />
     <ROUTE fromNode="Day" fromField="fraction_changed" toNode="SunTint" toField="set_fraction" />

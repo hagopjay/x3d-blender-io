@@ -56,9 +56,22 @@ dk = [0, 0.3, 0.45, 0.55, 0.85, 0.95, 1]
 sky = [(0.45, 0.75, 1.0), (0.95, 0.75, 0.5), (0.5, 0.3, 0.45), (0.04, 0.05, 0.16), (0.04, 0.05, 0.16), (0.9, 0.6, 0.55), (0.45, 0.75, 1.0)]
 sun = [(1.0, 0.97, 0.9), (1.0, 0.7, 0.4), (0.6, 0.35, 0.5), (0.15, 0.2, 0.45), (0.15, 0.2, 0.45), (1.0, 0.7, 0.55), (1.0, 0.97, 0.9)]
 grass = [(0.3, 0.65, 0.25), (0.35, 0.5, 0.2), (0.2, 0.3, 0.2), (0.04, 0.1, 0.08), (0.04, 0.1, 0.08), (0.25, 0.45, 0.2), (0.3, 0.65, 0.25)]
+
+
+def straight(keys, tab, parts=4):
+    """Extra keys along the direct blend: X3D blends by hue, which took noon to golden hour (and dawn to noon) through green."""
+    k, c = [], []
+    for k0, k1, c0, c1 in zip(keys, keys[1:], tab, tab[1:]):
+        for i in range(parts if c0 != c1 else 1):
+            k.append(round(k0 + (k1 - k0) * i / parts, 5))
+            c.append(tuple(a + (b - a) * i / parts for a, b in zip(c0, c1)))
+    return k + [keys[-1]], c + [tab[-1]]
+
+
 body.append(f'    <TimeSensor DEF="Day" cycleInterval="{DAY}" loop="true" />')
-for nm, tab in (("SkyTint", sky), ("SunTint", sun), ("GrassTint", grass)):
-    body.append(f'    <ColorInterpolator DEF="{nm}" key="{f(*dk)}" keyValue="{" ".join(col(c) for c in tab)}" />')
+for nm, keys, tab in (("SkyTint", *straight(dk, sky)), ("SunTint", dk, sun), ("GrassTint", dk, grass)):
+    key = " ".join(f"{k:g}" for k in keys)
+    body.append(f'    <ColorInterpolator DEF="{nm}" key="{key}" keyValue="{" ".join(col(c) for c in tab)}" />')
     route("Day", "fraction_changed", nm, "set_fraction")
 route("SkyTint", "value_changed", "SkyMat", "baseColor")
 route("SkyTint", "value_changed", "SkyMat", "emissiveColor")
