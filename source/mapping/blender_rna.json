@@ -2532,7 +2532,7 @@
    "id": "object.animation:animation_data",
    "class": "dropped",
    "x3d": "TimeSensor",
-   "reason": "the Animation option is off, so objects that move (an action, a driver, or shape keys) are written at the current frame; one entry per export, its value the number of moving objects; with the option on, the motion becomes interpolators (crossing census)",
+   "reason": "the Animation option is off, so objects that move (an action, a driver, or shape keys) are written at the current frame; one entry per export, its value the number of moving objects; with the option on, the motion becomes interpolators, or an HAnimMotion for an armature with Armature Animation set to HAnim Motion (crossing census)",
    "grade": "Confirmed",
    "receipt": {
     "kind": "always"

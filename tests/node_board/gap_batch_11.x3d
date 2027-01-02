@@ -26,7 +26,7 @@
       <HAnimSegment USE="PelvisSeg" containerField="segments"/>
       <HAnimSegment USE="SkullSeg" containerField="segments"/>
       <HAnimSite USE="hanim_crown" containerField="sites"/>
-      <HAnimMotion DEF="Nod" name="nod" description="a nod" loop="true" frameDuration="0.5" joints="HumanoidRoot skullbase" channels="6 Xposition Yposition Zposition Xrotation Yrotation Zrotation 3 Zrotation Xrotation Yrotation" values="0 0 0 0 0 0 0 0 0 0 0.1 0 0 0 0 0 0.4 0 0 0 0 0 0 0 0 0.2 0" containerField="motions"/>
+      <HAnimMotion DEF="Nod" name="nod" description="a nod" loop="true" frameDuration="0.5" joints="HumanoidRoot skullbase" channels="6 Xposition Yposition Zposition Xrotation Yrotation Zrotation 3 Zrotation Xrotation Yrotation" values="0 0 0 0 0 0 0 0 0 0 0.1 0 0 0 0 0 20 0 0 0 0 0 0 0 0 12 0" containerField="motions"/>
       <Coordinate DEF="hanim_Walker_skinCoord" containerField="skinCoord" point="-0.2 1.4 0.2 0.2 1.4 0.2 0.2 1.8 0.2 -0.2 1.8 0.2"/>
       <Shape containerField="skin">
         <Appearance><Material diffuseColor="0.8 0.8 0.8"/></Appearance>

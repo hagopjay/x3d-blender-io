@@ -182,6 +182,12 @@ def _fmt(value: float) -> str:
     return "%.6f" % _finite(value)
 
 
+def _fmt_weight(value: float) -> str:
+    """A skin weight, 0 to 1, to a ten-thousandth and without trailing zeros: a crowd repeats every body's weights once
+    per person, so they are a good part of its file."""
+    return f"{value:.4f}".rstrip("0").rstrip(".") or "0"
+
+
 def _fmt_short(value: float) -> str:
     """Six decimals with the trailing zeros dropped: the interpolator arrays dominate an animated file's size."""
     text = ("%.6f" % _finite(value)).rstrip("0").rstrip(".")
@@ -1551,7 +1557,7 @@ def _joint_xml(joint, humanoid_name, defs: _DefNames, indent, *, container_field
         attrs.append(f'containerField="{container_field}"')
     if joint.skin_coord_index:
         attrs.append(f'skinCoordIndex="{_fmt_ints(joint.skin_coord_index)}"')
-        attrs.append(f'skinCoordWeight="{" ".join(_fmt(weight) for weight in joint.skin_coord_weight)}"')
+        attrs.append(f'skinCoordWeight="{" ".join(_fmt_weight(weight) for weight in joint.skin_coord_weight)}"')
     parts = _hanim_joint_parts_xml(joint, humanoid_name, defs, indent + "  ", write_part)
     if not joint.children and not parts:
         return f"{indent}<HAnimJoint {' '.join(attrs)} />\n"
@@ -1702,7 +1708,9 @@ def _humanoid_xml(humanoid, geometries, materials, defs: _DefNames, indent, *, o
     if humanoid.skin_coord:
         skin_def = next((geometries[s.geometry_name].skin_coord_def for s in humanoid.skin_shapes
                          if s.geometry_name in geometries and geometries[s.geometry_name].skin_coord_def), None)
-        if skin_def:
+        if skin_def and not defs.first_use("skin", skin_def):       # another humanoid wears the same skin
+            xml.append(f'{indent}  <Coordinate USE="{skin_def}" containerField="skinCoord" />\n')
+        elif skin_def:
             xml.append(
                 f'{indent}  <Coordinate DEF="{skin_def}" containerField="skinCoord" '
                 f'point="{_fmt_points(humanoid.skin_coord)}" />\n'
@@ -1747,13 +1755,20 @@ def _animation_xml(ir_scene, defs: _DefNames, indent):
     timer_def = defs.get("timer", "SceneTimer", "")
     xml = []
     free_running = bool(morphs) or any(
-        a.target_kind != "transform" or a.target not in triggered for a in ir_scene.animations)
+        a.cycle is None and (a.target_kind != "transform" or a.target not in triggered) for a in ir_scene.animations)
+
+    def own_timer(seconds):
+        """The TimeSensor of the loops of this length (actions marked cyclic), shared by all of them."""
+        return defs.get("timer", f"cycle {seconds:.6f}", "", label="CycleTimer")
     if free_running:
         xml.append(f'{indent}<TimeSensor DEF="{timer_def}" cycleInterval="{_fmt(cycle)}" loop="true" />\n')
     for target in sorted(triggered):
-        if any(a.target == target and a.target_kind == "transform" for a in ir_scene.animations):
-            xml.append(f'{indent}<TimeSensor DEF="{_trigger_timer_def(defs, target)}" cycleInterval="{_fmt(cycle)}" '
+        played = [a for a in ir_scene.animations if a.target == target and a.target_kind == "transform"]
+        if played:
+            xml.append(f'{indent}<TimeSensor DEF="{_trigger_timer_def(defs, target)}" cycleInterval="{_fmt(played[0].cycle or cycle)}" '
                        f'loop="false" startTime="{_NEVER_STARTED}" />\n')
+    for seconds in sorted({round(a.cycle, 6) for a in ir_scene.animations if a.cycle is not None and a.target not in triggered}):
+        xml.append(f'{indent}<TimeSensor DEF="{own_timer(seconds)}" cycleInterval="{_fmt(seconds)}" loop="true" />\n')
     routes = []
     shared: dict[tuple, list] = {}  # geometries with the same keys and states share one CoordinateInterpolator
     for geometry in morphs:
@@ -1780,7 +1795,9 @@ def _animation_xml(ir_scene, defs: _DefNames, indent):
         keys = " ".join(_fmt(key) for key in animation.keys)
         safe_target = _safe_name(animation.target)
         timer_def = (_trigger_timer_def(defs, animation.target)
-                     if animation.target_kind == "transform" and animation.target in triggered else defs.get("timer", "SceneTimer", ""))
+                     if animation.target_kind == "transform" and animation.target in triggered
+                     else own_timer(round(animation.cycle, 6)) if animation.cycle is not None
+                     else defs.get("timer", "SceneTimer", ""))
         if animation.translations:
             node_def = f"PI_{safe_target}"
             xml.append(

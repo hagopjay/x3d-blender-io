@@ -10,9 +10,11 @@ Blender, and the helpers the import and the export share.
   (x3d_hanim_segment_mass, ...).
 * HAnimSite: an Empty bone-parented to its segment's bone; name (and description) in SITE_PROPERTY on the Empty.
 * HAnimMotion: a Blender Action on the armature, one key per frame on each named joint's pose bone; the node's fields
-  as written in MOTION_PROPERTY on the action. Rotation channels are read as radians (X3D's angle unit; neither the
-  X3D 4.0 XSD nor X3DUOM 4.0 names a unit for them), applied in the order the channels list them (R = R1 R2 R3, as
-  BVH does), position channels as the joint's translation.
+  as written in MOTION_PROPERTY on the action. Rotation channels are degrees: neither the X3D 4.0 XSD nor X3DUOM 4.0
+  names a unit, but the channels are BVH's, X_ITE (16.9.3, measured) turns joints by degrees and x3d.dance writes
+  them. They apply in the order the channels list them (R = R1 R2 R3, as BVH does), position channels as the joint's
+  translation. The record's "unit" is "degree"; an action imported before this was settled has none and holds a file's
+  numbers read as radians, so it is written back as radians: the numbers the file had.
 * HAnimDisplacer of a joint: a shape key on each skin mesh (key co = basis + displacement, value = weight); its joint in
   DISPLACERS_PROPERTY on the mesh object. A displacer with no skin to key, or one of a segment, is kept as written on
   the bone (RAW_DISPLACERS_PROPERTY).
@@ -23,6 +25,7 @@ The props are JSON strings, so they survive any Blender version's ID-property ru
 from __future__ import annotations
 
 import json
+import math
 
 SEGMENT_PROPERTY = "x3d_hanim_segment"
 SITE_PROPERTY = "x3d_hanim_site"
@@ -43,6 +46,11 @@ MOTION_FIELDS = ("description", "channels", "channelsEnabled", "enabled", "endFr
 
 POSITION_CHANNELS = {"Xposition": 0, "Yposition": 1, "Zposition": 2}
 ROTATION_CHANNELS = {"Xrotation": "X", "Yrotation": "Y", "Zrotation": "Z"}
+
+
+def radians_per_unit(record) -> float:
+    """What one unit of a motion record's rotation channels is in radians (see HAnimMotion above)."""
+    return math.pi / 180.0 if (record or {}).get("unit") == "degree" else 1.0
 
 
 def load(value, default=None):

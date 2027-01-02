@@ -131,6 +131,10 @@ class ExportSettings:
     animation_step: int = 1
     # Leave out objects hidden from renders (extract.is_render_hidden); X3D 4.0 and 4.1 only
     use_renderable: bool = False
+    # How an armature's animation is written: INTERPOLATORS (one or two per joint) or MOTION (an HAnimMotion)
+    armature_animation: str = "INTERPOLATORS"
+    # Leave out interpolator keys that lie on the line between their neighbours
+    use_key_reduction: bool = False
     # Bake node colours (OFF, IMAGE or COLOR) and the sky's nodes (bake.py), pictures of this many pixels a side
     node_colors: str = "OFF"
     use_bake_sky: bool = False
@@ -230,6 +234,8 @@ def save(context, settings: ExportSettings, writer: Callable[..., None]):
                 use_animation=settings.use_animation,
                 animation_step=settings.animation_step,
                 use_renderable=settings.use_renderable,
+                armature_animation=settings.armature_animation,
+                use_key_reduction=settings.use_key_reduction,
                 node_colors=settings.node_colors,
                 use_bake_sky=settings.use_bake_sky,
                 bake_size=settings.bake_size,
