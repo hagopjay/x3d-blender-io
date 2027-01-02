@@ -65,7 +65,7 @@ class CatalogueTests(unittest.TestCase):
                 self.assertEqual(bg.route_verdict(from_type, from_field, to_type, to_field), expected)
 
     def test_generator_check_passes_when_the_object_model_is_present(self):
-        model = ROOT.parent / "x3d_mcp" / "src" / "validation" / "schemas" / "X3dUnifiedObjectModel-4.0.xml"
+        model = ROOT.parent / "x3d_mcp" / "src" / "x3d_mcp" / "validation" / "schemas" / "X3dUnifiedObjectModel-4.0.xml"
         if not model.exists():
             self.skipTest("X3DUOM not on this machine")
         done = subprocess.run([sys.executable, str(ROOT / "tools" / "behaviour_catalogue_gen.py"), str(model), "--check"],

@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import node_board as nb   # noqa: E402
 
-X3DUOM = Path("/home/user/x3d_mcp/src/validation/schemas/X3dUnifiedObjectModel-4.0.xml")
+X3DUOM = Path("/home/user/x3d_mcp/src/x3d_mcp/validation/schemas/X3dUnifiedObjectModel-4.0.xml")
 
 # PINNED. Re-measure with tools/node_board_probe.py in Blender, then tools/node_board.py --write.
 PINNED = {"nodes": 260, "read_builds": 76, "read_graph": 2, "read_carries": 54, "read_structural": 9, "read_reported": 17,

@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "source"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-XSD = Path(os.environ.get("X3D_XSD", "/home/user/x3d_mcp/src/validation/schemas/x3d-4.0.xsd"))
+XSD = Path(os.environ.get("X3D_XSD", "/home/user/x3d_mcp/src/x3d_mcp/validation/schemas/x3d-4.0.xsd"))
 HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n<X3D profile="Full" version="4.0" xmlns:xsd="http://www.w3.org/2001/XMLSchema-instance" xsd:noNamespaceSchemaLocation="https://www.web3d.org/specifications/x3d-4.0.xsd"><head/><Scene>\n'
 TAIL = "\n</Scene></X3D>\n"
 TRI = "0 0 0 1 0 0 0 1 0"
@@ -401,9 +401,10 @@ def elements_of(data):
 
 
 def written_probe(bpy, tmp):
-    from lxml import etree
-    xsd40 = etree.XMLSchema(etree.parse(str(XSD)))
-    xsd41 = etree.XMLSchema(etree.parse(str(XSD).replace("4.0", "4.1")))
+    sys.path.insert(0, str(ROOT / "tools"))
+    from x3d_mcp_paths import load_schema
+    xsd40 = load_schema(XSD)
+    xsd41 = load_schema(str(XSD).replace("4.0", "4.1"))
     observed = {}
     invalid = {}
 

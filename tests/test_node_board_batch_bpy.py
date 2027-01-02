@@ -35,7 +35,7 @@ from test_roundtrip_bpy import _register_extension
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "node_board"
-XSD = Path(os.environ.get("X3D_XSD", "/home/user/x3d_mcp/src/validation/schemas/x3d-4.0.xsd"))
+XSD = Path(os.environ.get("X3D_XSD", "/home/user/x3d_mcp/src/x3d_mcp/validation/schemas/x3d-4.0.xsd"))
 HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n<X3D profile="Immersive" version="4.0"><head/><Scene>\n'
 TAIL = "</Scene></X3D>\n"
 
@@ -49,7 +49,9 @@ def _valid(path):
     try:
         from lxml import etree
         if XSD.is_file():
-            schema = etree.XMLSchema(etree.parse(str(XSD)))
+            sys.path.insert(0, str(ROOT / "tools"))
+            from x3d_mcp_paths import load_schema
+            schema = load_schema(XSD)
             schema.validate(etree.parse(str(path)))
             errors = [str(e) for e in schema.error_log]
     except ImportError:

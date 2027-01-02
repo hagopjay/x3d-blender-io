@@ -27,7 +27,7 @@ except Exception:  # pragma: no cover
 if HAVE_BPY:
     from test_roundtrip_bpy import _register_extension
 
-XSD = os.environ.get("X3D_XSD", "/home/user/x3d_mcp/src/validation/schemas/x3d-4.0.xsd")
+XSD = os.environ.get("X3D_XSD", "/home/user/x3d_mcp/src/x3d_mcp/validation/schemas/x3d-4.0.xsd")
 
 
 def _tail_rig():
@@ -114,7 +114,9 @@ class SpringBoneBlenderTests(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.tmp, "springbone-script.js")))
         if os.path.exists(XSD):
             from lxml import etree
-            xsd = etree.XMLSchema(etree.parse(XSD))
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+            from x3d_mcp_paths import load_schema
+            xsd = load_schema(XSD)
             ok = xsd.validate(etree.parse(out))
             self.assertTrue(ok, str(xsd.error_log)[:800])
         bpy.ops.wm.read_factory_settings(use_empty=True)
